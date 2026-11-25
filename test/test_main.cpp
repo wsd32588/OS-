@@ -19,6 +19,11 @@ int test_kernel_console();
 int test_input_queue();
 int test_console_device();
 int test_block_cache();
+int test_superblock();
+int test_data_bitmap();
+int test_disk_inode();
+int test_disk_file();
+int test_disk_directory();
 
 int main(void) {
     if (test_pmm() != 0) {
@@ -86,6 +91,26 @@ int main(void) {
     }
 
     if (test_block_cache() != 0) {
+        return EXIT_FAILURE;
+    }
+
+    if (test_superblock() != 0) {
+        return EXIT_FAILURE;
+    }
+
+    if (test_data_bitmap() != 0) {
+        return EXIT_FAILURE;
+    }
+
+    if (test_disk_inode() != 0) {
+        return EXIT_FAILURE;
+    }
+
+    if (test_disk_file() != 0) {
+        return EXIT_FAILURE;
+    }
+
+    if (test_disk_directory() != 0) {
         return EXIT_FAILURE;
     }
 

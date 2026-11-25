@@ -1,6 +1,131 @@
 # TinyOS 项目记忆
 
-最后更新：2026-11-21
+最后更新：2026-11-26
+
+## 项目推进安排（2026-11-25）
+
+当前先回 TinyOS 主线，固定的周二安排已取消。需要做其他项目时可以随时开始，多个项目可以并行推进。
+
+## NetControlLab 单链路宿主验收已准备（2026-11-24）
+
+首轮只验证一组连续输入。队列起始为 0、容量 4、每轮最多服务 3 包，到达量依次是
+`2, 5, 5, 5, 0, 0, 0`。每轮先接收、再服务、最后丢弃超出容量的包。第 3 轮满队列且零丢包，
+第 4 轮丢 2 包，第 6 轮排空。接口见 `user/net_queue.h`，宿主入口 `test/net_queue_fixed.c`
+逐轮核对三项结果并传递下一轮状态。临时定值替身通过七轮，故意改错第 4 轮时正确报错并退出 1。
+待作者在 `user/net_queue.c` 实现 `net_queue_step` 后链接真实核心复验。本轮验收止于宿主。
+
+## 第六章收尾整理（2026-11-26）
+
+作者确定章末整理作为固定流程，先沿真实调用链收拢 `mm`、`task`、`fs` 已暴露的边界，再推进下一章。磁盘 `open` 与 `exec` 共用文件定位。五个 FD 操作共用 `sched_file_syscall` 校验当前用户任务，再由文件系统分发。`UserAddressSpace::empty()` 统一进程资源检查和克隆目标检查。`OpenFile::read_current` 为暂时为空的输入返回 `-2`，EOF 返回 `0`。通用 `read` 直接交回这两种状态，取得字节后先复制到用户空间再提交。
+
+3 项 CTest、27 项 QEMU 进程回归、B49 写盘重启/只读拒绝、B50 520 字节读取、B51 的 19/20 号磁盘执行均通过。证据目录为 `.cache/ch7-final-host.vUTb6ztc/`、`.cache/ch7-consolidation-b49.iLK7kSxc/`、`.cache/ch7-consolidation-qemu.TuSVvIAO/` 和 `.cache/ch7-consolidation-exec19.A7IWMuXp/`。
+
+读状态收拢后，3 项 CTest 与 27 项 QEMU 进程回归再次通过，宿主覆盖打开对象的暂时空读、零长度不轮询和复制失败后的原数据重试。QEMU 复验 B50 普通跨扇区读、B51 磁盘执行和标准输入重定向。证据见 `.cache/ch7-open-file-host.SylXpmtm/results.json` 与 `.cache/ch6-read-qemu.MsVmGhjG/results.json`。
+
+## B52 磁盘根目录枚举留作选做（2026-11-26）
+
+`ls /disk` 的方案和验收镜像已备好，留作存储扩展。B51 已通过第六章主线的磁盘 ELF 验收，三题可稍后回顾。第七章方向为管道，复用现有 FD 与 `dup2`。[B52 任务](docs_from_riscv/tinyos/BATCH52_LIST_DISK_ROOT.md)
+
+## B51 从磁盘执行用户 ELF 已通过固定 P0（2026-11-26）
+
+按作者请求补齐 19、20 号接线。`resolve_exec_source` 在旧页表下复制用户路径，交付内置编号或 32 KiB 静态缓冲区内的有效 ELF 字节。`exec_impl` 只准备一种来源，两条路径共用候选回收和提交。
+
+正式 QEMU shell 运行 `/disk/app disk-ok` 并保留继承的 FD 0，重定向读回 13 字节。截断 ELF 被拒绝，子进程退出 127，内置 worker 随后退出 0。独立 U 态探针通过 19 号运行磁盘程序，镜像逐字节不变。3 项 CTest、27 项进程回归、B50 跨扇区回归通过。待三题集中澄清。[B51 固定 P0](docs_from_riscv/tinyos/BATCH51_EXEC_DISK_ELF.md#6-固定-p0-验收2026-11-26)
+
+## B50 跨扇区读取与三题已收尾（2026-11-25）
+
+沿用现有 read 和 inode 记录。普通文件用 `data_sector` 表示连续区间起点。按作者建议用通用逐扇区循环复用设备缓冲，暂存区单次交付上限为 512 字节。宿主验证偏移 510 跨界读 10 字节、后一个扇区失败时整个目标保留。QEMU 正式 shell 读回 `/disk/wide` 的 520 字节，U 态探针验证单次跨界及 FD 偏移 `512 → 513 → 520`，零写盘。3 项 CTest、27 项进程回归与 B49 写盘重启通过。[B50 固定 P0](docs_from_riscv/tinyos/BATCH50_CROSS_SECTOR_FILE_READ.md#6-固定-p0-验收2026-11-25)
+
+三题已归档。偏移 511 读 4 字节时，扇区 9 和 10 分别交付 1 和 3 字节。第二扇区失败时目标内容和打开对象偏移均保留，用户复制成功后才提交偏移。首扇区 127、长度 512 覆盖 `[127, 128)`，长度 513 则超出数据区。[B50 三题](docs_from_riscv/tinyos/BATCH50_CROSS_SECTOR_FILE_READ.md#7-三题原答与集中澄清2026-11-25)
+
+## B49 用户态创建和首次写入与三题已收尾（2026-11-25）
+
+按作者请求补齐用户 FD 接线。15 号沿用原 ABI，22 号使用完整 flags，18 号允许向可写盘的空文件首次写入。创建前检查 FD 表与池容量，修改操作返回后使共享读缓存失效，文件长度以磁盘 inode 为准。QEMU 创建并实写 `1 → 2 → 7 → 2 → 6 → 9 → 2`，旧读 FD 从 EOF 转为交付 5 字节。正式 shell 只读重启读出 `54 00 4f 53 0a`，只读拒绝场景零写盘。3 项 CTest、27 项进程回归、默认双模式与 B35 通过。[B49 正式验收](docs_from_riscv/tinyos/BATCH49_USER_DISK_WRITE.md#7-正式验收2026-11-25)
+
+15 号和 22 号现共用内核分发，分别使用 `0` 和 `a2`。空路径统一由文件服务拒绝。合并后固定 QEMU、3 项 CTest 和 27 项进程回归均通过。
+
+三题已归档。坏源地址在用户页表复制阶段失败，打开对象的偏移保持 0。读 FD 已到 EOF 时偏移也保留，写回后重新读 inode 可取得新长度。文件服务在创建前预检 FD 表与池容量，若反序提交，创建的空文件仍可在有空槽时按名字打开。[B49 三题](docs_from_riscv/tinyos/BATCH49_USER_DISK_WRITE.md#8-三题原答与集中澄清2026-11-25)
+
+## B48 从 shell 读取磁盘文件与三题已收尾（2026-11-24）
+
+作者接入 `DISK_FS=1` 和 `QEMU_DISK_IMAGE`，协作者补齐该模式的 VirtIO MMIO 映射与头文件
+条件。正式 `make qemu` 跑原 shell 与 worker，确认 `/bin/worker --stdin < /disk/new`
+输出 `54 00 4f 53 0a` 并返回提示符，六次 VirtIO 读、零写、整图不变。无盘、坏超级块均继续 shell，
+内置文件重定向正常。3 项 CTest、默认双模式和 B35 通过。两个块设备模式互斥。[BATCH48 验收](docs_from_riscv/tinyos/BATCH48_SHELL_DISK_INPUT.md#6-正式启动验收2026-11-24)
+
+三题已归档。由 fork 后尚未 exec 的子进程打开磁盘文件并重绑自己的 FD 0，父 shell 仍读控制台。
+FD 借用长期有效的缓存与解码后布局。超级块校验失败时挂盘函数直接返回，后续 `open` 才返回
+`-1`，内置路径仍可用。[BATCH48 三题](docs_from_riscv/tinyos/BATCH48_SHELL_DISK_INPUT.md#7-三题原答与集中澄清2026-11-24)
+
+## B47 通过用户 FD 读取磁盘文件与三题已收尾（2026-11-24）
+
+作者接入磁盘对象、FD 分配、只读盘绑定和 `/disk/` 分派。协作者接上共用 inode 读取、修正偏移提交和最后释放时的字段清理，并将作者的挂盘代码用于隔离 QEMU。B46 镜像上真实 U 态 `open/read/close` 成功读到 2 字节、3 字节和 EOF，VirtIO 八次读、零写、整图不变。宿主实测用户复制失败保留偏移、拒绝写入、池槽复用和独立/共享偏移，3 项 CTest 通过。B35 和两种默认启动通过。本批挂盘只在隔离引导。[BATCH47 验收](docs_from_riscv/tinyos/BATCH47_READ_ONLY_DISK_FD.md#5-固定-p0-验收2026-11-24)
+
+三题已归档。打开前解码目标 inode 验证普通文件并记住长度。复制到用户失败时偏移保持 0；复制成功后才 `commit_read`。A 读两字节后，独立打开的 B 从 0 读 `0x54`，共享 A 打开对象的 C 从 2 读 `0x4f`，然后共享偏移变成 3。[BATCH47 三题](docs_from_riscv/tinyos/BATCH47_READ_ONLY_DISK_FD.md#6-三题原答与集中澄清2026-11-24)
+
+## B46 首次写入空普通文件与三题已收尾（2026-11-24）
+
+作者完成 `tinyos::storage::write_empty_disk_file`，协作者对齐入口错误分类。宿主及可写 QEMU 实写 6、9、2，整图符合预期。只读重启读 0、2、7、2、9，按名读回 `new → 1` 的 5 字节，目标尾部及镜像保持原样。宿主拒绝覆盖、位图耗尽和注入最终写失败符合约定，3 项 CTest、B35 和默认双配置启动通过。[BATCH46 正式验收](docs_from_riscv/tinyos/BATCH46_WRITE_EMPTY_DISK_FILE.md#6-固定-p0-验收2026-11-24)
+
+三题已归档。bit 2 对应设备扇区 9，直接写扇区 2 会破坏 inode 表。盘上数据扇区末尾补零，读取只改目标前 5 字节。最后一次写 inode 在改盘前失败时，旧目录项仍可查到 `new → 1`，旧 inode 读到 EOF，位图仍占用 bit 2。[BATCH46 三题](docs_from_riscv/tinyos/BATCH46_WRITE_EMPTY_DISK_FILE.md#7-三题原答与集中澄清2026-11-24)
+
+## B45 创建空文件：VirtIO 等待期限修正，固定验收通过（2026-11-23）
+
+作者完成 `create_empty_root_file`，协作者将 VirtIO 完成轮询从固定次数改为共享 QEMU virt timebase 的 1 秒期限。保留超时后关闭队列提交的行为。原 ext4 配置三次独立写入及只读重启通过，实写 1、2、7、2，整图符合预期，读回 `new → 1` 和 EOF。隔离无通知探针约 1.0002 秒超时，提交/归还/消费为 1/0/0，保留读缓冲区并拒绝后续提交。宿主 P0、3 项 CTest、27 项进程回归、B35 和默认双配置启动通过。[BATCH45 正式复验](docs_from_riscv/tinyos/BATCH45_CREATE_EMPTY_ROOT_FILE.md#7-按时间限制等待后的复验)
+
+2026-11-24 三题已归档。第 4 次写回扩大目录长度，第 3 次只写目录项。复用扇区 2 的旧副本会清掉新 inode，查找仍交付编号 1，但文件读取在 inode 解码返回 `-1`。发布前失败时位图已保留位 1，下一次分配跳过它，调用者输出仍保持原值。[BATCH45 三题](docs_from_riscv/tinyos/BATCH45_CREATE_EMPTY_ROOT_FILE.md#8-三题原答与集中澄清2026-11-24)
+
+B45 私有扫描已接入 `include/storage/error_code.hpp`，使用 `StorageErrorCode::ok()`、`storage_error::kNotFound` 和 `storage_error::kCorruptMetadata` 表达三个结果。通用 `ErrorCode<Tag>` 提供显式 `is_ok()`、`is_error()` 和 `[[nodiscard]]`。宿主及 RV64 编译检查确认跨模块比较及直接当作条件均不可用。B42/B45 公共入口仍使用 `int`。
+
+旧驱动 10 万轮约 0.51–0.64 ms，短于第 8 个请求 FUA 写后同步的 2.40–9.78 ms。QEMU 10.2.1 的第一次 FUA 写缺少后端同步任务，可用独立 `qemu-io` 复现，符合 qemu-devel 已讨论的写入代数更新晚于 flush。上游最新版本与掉电行为未复现。诊断记录 `.cache/batch45-qemu-trace.igj_7x8n/timing-summary.json`，独立 trace `.cache/qemu-fua-io.WGhOZAmS/run.log`。
+
+## B44 inode 位图分配与三题已收尾（2026-11-23）
+
+作者完成 `allocate_inode_bit`，协作者接入宿主和隔离 QEMU。171 个宿主用例、3 项 CTest、27 项进程回归通过。QEMU 分配 inode 1 后只改变镜像字节 512（0x01→0x03），另一次只读启动在内存试分配编号 2，镜像保持原样。B35 和默认双配置通过。[BATCH44](docs_from_riscv/tinyos/BATCH44_INODE_BITMAP.md) 第 5 节记录证据，第 6 节归档三题。下一方向为串起编号分配、空 inode 初始化和根目录命名。
+
+## CLion 的磁盘头文件索引排查（2026-11-23）
+
+CLion 2026.1 的 WSL Makefile 导入日志已传 `BLOCK_PROBE=1`，解析快照也包含 `disk_file.cpp`；头文件仍提示无上下文。已实际构建该配置并刷新仓库根目录被忽略的 `compile_commands.json`，包含 57 条 RV64 与 52 条宿主命令。`clangd --check` 对 `disk_file.cpp`、`disk_file.hpp` 均为 0 错误，头文件使用对应 RV64 源文件的命令。CLion 窗口中的提示是否消失仍待验证。
+
+## B43 初始化空文件 inode 与三题已收尾（2026-11-23）
+
+作者完成 `initialize_empty_file_inode`，协作者统一按值接收回调并验收。168 个宿主用例、3 项 CTest、27 项进程回归通过。QEMU 写 inode 19 时只读 0、3 并写 3，镜像仅字节 1632 从 0 变 1。另一台 QEMU 只读同一镜像返回 EOF，目标和镜像保持原样。B35、B42 和默认双配置通过。[BATCH43](docs_from_riscv/tinyos/BATCH43_INITIALIZE_DISK_INODE.md) 第 5 节记录证据，第 6 节归档三题。下一方向为运行时分配 inode 和根目录命名。
+
+## B42 根目录查找与三题已收尾（2026-11-23）
+
+作者完成目录 inode 与按名查找，协作者补齐名字校验并接线。165 个宿主用例、3 项 CTest、27 项进程回归通过。QEMU 实际读 0、2、7、3、8，从 `hello` 找到 inode 17 并交付 13 字节，整盘不变。B35 和默认双配置通过。[BATCH42](docs_from_riscv/tinyos/BATCH42_ROOT_DIRECTORY_LOOKUP.md) 第 6 节记录证据，第 7 节归档三题。下一方向为磁盘文件的持久化创建与写入。
+
+## B42 根目录按名查找任务已交付（2026-11-22）
+
+待作者增加目录 inode 解码和 `lookup_root_file`。根固定 inode 0、类型 2，单扇区内按 32 字节扫描目录项，匹配成功交付 inode 编号。B41 样例新增 `hello → 17`，预期读 0、2、7、3、8 后交付 13 字节。[BATCH42](docs_from_riscv/tinyos/BATCH42_ROOT_DIRECTORY_LOOKUP.md) 记录接口、固定 P0 与三题，协作者负责接线和验收。
+
+## B41 按 inode 读文件与三题已收尾（2026-11-22）
+
+作者完成 `read_disk_file_at`。161 个宿主用例、3 项 CTest、固定快照上 27 项进程回归通过。QEMU 实际读 0、3、8，交付 13 字节并保留目标尾部，镜像全量一致。B35 和默认双配置通过。[BATCH41](docs_from_riscv/tinyos/BATCH41_DISK_FILE_READ.md) 第 6 节记录证据，第 7 节归档三题。下一方向为根目录按文件名查找 inode。
+
+## B41 按 inode 读文件任务已交付（2026-11-22）
+
+待作者实现 `read_disk_file_at`，由 inode 编号和文件内偏移读取单扇区普通文件。复用 B40 定位与解码，以及 B37 缓存。成功返回实际字节数，EOF 跳过数据扇区，失败保留目标。样例 inode 17 预期按 0、3、8 的顺序读盘，交付 13 字节。[BATCH41](docs_from_riscv/tinyos/BATCH41_DISK_FILE_READ.md) 记录接口、固定 P0 和三题，协作者负责接线和验收。
+
+## B40 磁盘 inode 与三题已收尾（2026-11-22）
+
+作者完成定位与解码，协作者接构建、宿主和隔离 QEMU。158 个宿主场景、3 项 CTest、27 项进程回归通过。QEMU 定位 inode 17 到扇区 3、字节偏移 32，解得长度 13、数据扇区 8；实际只读 0、3，镜像全量一致。B35 和默认双配置通过。[BATCH40](docs_from_riscv/tinyos/BATCH40_DISK_INODE.md) 第 6 节记录证据，第 7 节归档三题。下一方向为按 inode 读取普通文件内容。
+
+## B40 磁盘 inode 任务已交付（2026-11-22）
+
+作者实现 32 字节普通文件 inode 的定位和解码。B38 样例中 inode 17 位于设备扇区 3、字节偏移 32，记录长度 13 字节、直接数据扇区 8。两个入口失败保留输出，探针只读超级块和 inode 表。[BATCH40](docs_from_riscv/tinyos/BATCH40_DISK_INODE.md) 一次交付接口、固定 P0 和三题，协作者负责构建接线、宿主和隔离 QEMU 验收。
+
+## B39 数据位图与三题已收尾（2026-11-22）
+
+作者完成分配与释放，协作者接构建、宿主测试和隔离 QEMU。155 宿主场景、3 项 CTest、27 项进程回归通过。QEMU 分配位 1 对应数据扇区 8，真实轨迹读 0、读 6、写 6，整镜像只有字节 3072 从 0x01 变 0x03。B35 和默认双配置通过。[BATCH39](docs_from_riscv/tinyos/BATCH39_DATA_BITMAP.md) 第 6 节记录证据，第 7 节归档三题。下一方向为磁盘 inode。
+
+## B39 数据位图任务已交付（2026-11-22）
+
+作者实现一扇区数据位图的最低空位分配与释放。相对位按字节低位优先映射，数据区长度限定有效位，错误保留字节和输出。B38 样例中位 1 对应数据扇区 8，写回的是位图扇区 6。接口、固定 P0 与三题见 [BATCH39](docs_from_riscv/tinyos/BATCH39_DATA_BITMAP.md)。协作者负责构建、宿主和隔离 QEMU 验收，当前仅交付任务。
+
+## B38 超级块与三题已收尾（2026-11-22）
+
+作者完成解码器，协作者接宿主测试与隔离 QEMU 探针。152 个宿主场景 / 3 项 CTest、27 项进程回归通过。合法镜像解出四个范围，坏魔数拒绝，两份真实 QEMU 镜像都只读扇区 0 一次并继续启动。B35 和默认双配置通过。作者随后删掉两条未使用声明，RV64 与宿主复验无警告。[BATCH38](docs_from_riscv/tinyos/BATCH38_SUPERBLOCK_LAYOUT.md) 第 6 节记录证据，第 7 节保留三题原答与澄清。下一方向为位图。
 
 ## B38 超级块与磁盘布局任务已交付（2026-11-21）
 

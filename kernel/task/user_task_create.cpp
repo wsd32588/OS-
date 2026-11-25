@@ -113,7 +113,6 @@ int create(
     task->proc = table.process_at(slot_index);
     task->proc->adopt(source);
     task->proc->adopt_file_descriptors(pending_files);
-    source = {};
     task->kind = TASK_KIND_USER;
     task->proc->set_parent_id(parent_id);
     return task_id;

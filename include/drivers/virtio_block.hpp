@@ -16,6 +16,8 @@ int virtio_block_write(
     std::uint64_t sector,
     std::span<const unsigned char> source
 ) noexcept;
+
+bool virtio_block_writable() noexcept;
 }
 
 

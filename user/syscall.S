@@ -129,4 +129,10 @@ user_dup2:
     li a7, SYSCALL_DUP2
     ecall
     ret
+
+.global user_open_flags
+user_open_flags:
+    li a7, SYSCALL_OPEN_FLAGS
+    ecall
+    ret
 .section .note.GNU-stack, "", @progbits

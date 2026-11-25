@@ -11,8 +11,12 @@
 #include "task/timer.h"
 #include "mm/user_loader.h"
 #include "process/builtin_program.hpp"
-#if TINYOS_BLOCK_PROBE
+#if TINYOS_BLOCK_PROBE || TINYOS_DISK_FS
 #include "drivers/virtio_block.hpp"
+#endif
+#if TINYOS_DISK_FS
+#include "storage/block_cache.hpp"
+#include "storage/superblock.hpp"
 #endif
 
 
@@ -40,7 +44,7 @@ static constexpr unsigned char kAboutBytes[] = "TinyOS builtin fs\n";
 
 namespace {
 constinit tinyos::fs::BuiltinFileSystem g_builtin_fs{};
-#if TINYOS_BLOCK_PROBE
+#if TINYOS_BLOCK_PROBE || TINYOS_DISK_FS
 constexpr uintptr_t kVirtioBlockMmioBase = UINT64_C(0x10001000);
 #endif
 }
@@ -211,8 +215,8 @@ Sv39PageTable* boot_init_kernel_vm(const void* device_tree) {
         boot_fail("Kernel page table verification failed.\n");
     }
 
-#if TINYOS_BLOCK_PROBE
-    // 探针在分页后访问 VirtIO 寄存器，QEMU 则通过客体物理地址访问队列内存。
+#if TINYOS_BLOCK_PROBE || TINYOS_DISK_FS
+    // 驱动在分页后访问 VirtIO 寄存器，QEMU 则通过客体物理地址访问队列内存。
     mapping_result = map_identity_range(
         kernel_root,
         kVirtioBlockMmioBase,
@@ -389,6 +393,41 @@ void boot_start_user(
     }
     (void)satp_value;
 }
+
+#if TINYOS_DISK_FS
+void boot_mount_disk(void) {
+    uint64_t sector_count{};
+    if (tinyos::drivers::virtio_block_init(
+            kVirtioBlockMmioBase, sector_count) != 0) {
+        uart_puts("[disk] VirtIO init failed\n");
+        return;
+    }
+
+    static tinyos::storage::BlockCache cache{
+        sector_count, {tinyos::drivers::virtio_block_read, nullptr}
+    };
+
+    const tinyos::storage::BlockCacheIO disk_io{
+        tinyos::drivers::virtio_block_read,
+        tinyos::drivers::virtio_block_writable()
+            ? tinyos::drivers::virtio_block_write
+            : nullptr,
+    };
+
+    static tinyos::storage::SuperblockLayout layout{};
+
+    unsigned char superblock[512]{};
+    if (cache.read(0, superblock) != 0 ||
+        tinyos::storage::decode_superblock(
+            superblock, sector_count, layout) != 0 ||
+        tinyos::fs::configure_disk_file_service(cache, layout, disk_io) != 0) {
+        uart_puts("[disk] mount failed\n");
+        return;
+    }
+
+    uart_puts("[disk] mount at /disk/\n");
+}
+#endif
 
 void boot_start_scheduler(void) {
     timer_init();

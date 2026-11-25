@@ -1,0 +1,7 @@
+#ifndef TINYOS_FS_OPEN_FLAGS_H
+#define TINYOS_FS_OPEN_FLAGS_H
+
+#define TINYOS_OPEN_WRONLY     1
+#define TINYOS_OPEN_CREATE_NEW 2
+
+#endif

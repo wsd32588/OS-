@@ -2,6 +2,7 @@
 
 #include "drivers/uart.h"
 #include "fs/builtin_fs.hpp"
+#include "fs/file_service.hpp"
 #include "mm/address.hpp"
 #include "mm/user_loader.h"
 #include "mm/user_address_space.h"
@@ -105,17 +106,13 @@ int configure_builtin_programs(
     return 0;
 }
 
-int prepare_builtin_user_space(
-    uint64_t program_id,
-    UserAddressSpace &output,
-    uintptr_t &entry_out,
-    uintptr_t &stack_top_out
+static int prepare_user_space(
+    std::span<const unsigned char> image,
+    const UserElfLayout& layout,
+    UserAddressSpace& output,
+    uintptr_t& entry_out,
+    uintptr_t& stack_top_out
 ) {
-    if (g_root == nullptr || program_id >= kBuiltinProgramCount) {
-        return -1;
-    }
-
-    const BuiltinProgramRecord& program = g_programs[program_id];
 
     const int create_result = user_address_space_create(g_root, &output);
     if (create_result != SV39_OK) {
@@ -124,9 +121,9 @@ int prepare_builtin_user_space(
 
     const int load_result = user_memory_load_elf(
         output.root,
-        program.file->bytes.data(),
-        program.file->bytes.size(),
-        &program.layout,
+        image.data(),
+        image.size(),
+        &layout,
         &g_memory_layout,
         &output.user_memory);
 
@@ -141,11 +138,45 @@ int prepare_builtin_user_space(
         return load_result;
     }
 
-    entry_out = program.layout.entry_address;
+    entry_out = layout.entry_address;
     stack_top_out = g_stack_top;
-
-    return SV39_OK;
+    return 0;
 }
+
+int prepare_builtin_user_space(
+    uint64_t program_id,
+    UserAddressSpace &output,
+    uintptr_t &entry_out,
+    uintptr_t &stack_top_out
+) {
+    if (g_root == nullptr || program_id >= kBuiltinProgramCount) {
+        return -1;
+    }
+    const BuiltinProgramRecord& program = g_programs[program_id];
+
+    return prepare_user_space(program.file->bytes, program.layout, output, entry_out, stack_top_out);
+}
+
+int prepare_user_space_from_elf(
+    std::span<const unsigned char> image,
+    UserAddressSpace& output,
+    uintptr_t& entry_out,
+    uintptr_t& stack_top_out
+) {
+    if (g_root == nullptr) {
+        return -1;
+    }
+
+    UserElfLayout layout{};
+
+    if (user_elf_parse(image.data(), image.size(), &layout) != USER_ELF_OK ||
+        layout.entry_address == 0 || layout.load_segment_count != USER_ELF_MAX_LOAD_SEGMENTS) {
+        return -1;
+    }
+
+    return prepare_user_space(image, layout, output, entry_out, stack_top_out);
+}
+
 int find_builtin_program(
     const fs::BuiltinFile &file, uint64_t &program_id_out
 ) noexcept {

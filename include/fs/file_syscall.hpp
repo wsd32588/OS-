@@ -3,15 +3,19 @@
 
 #include <stdint.h>
 
+struct trap_frame;
+
 namespace tinyos {
 class Process;
 }
 
 namespace tinyos::fs {
 
+long dispatch_file_syscall(Process& process, const trap_frame& frame) noexcept;
+
 long syscall_open_file(
     Process& process, uintptr_t path_address,
-    uint64_t path_length) noexcept;
+    uint64_t path_length, uint64_t flags = 0) noexcept;
 
 long syscall_read(
     Process& process, long requested_fd,

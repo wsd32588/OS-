@@ -2,6 +2,7 @@
 #define TINYOS_USER_API_H
 #include <stddef.h>
 #include <stdint.h>
+#include "fs/open_flags.h"
 #include "fs/standard_stream.h"
 #include "task/syscall.h"
 #include "task/task_exit_result.h"
@@ -29,6 +30,7 @@ long user_read_file(
 //program_id 选择只读 ELF 描述，0和1合法，不是任务身份
 //argument 传给新程序入口，保存到 fresh frame 的 a0；0也合法
 long user_open(const char* path, size_t path_length);
+long user_open_flags(const char* path, size_t path_length, uint64_t flags);
 long user_read(long fd, void* destination, size_t length);
 long user_close(long fd);
 long user_write_fd(long fd, const void *source, size_t length);

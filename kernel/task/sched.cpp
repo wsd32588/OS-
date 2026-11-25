@@ -116,14 +116,6 @@ int sched_init(const Sv39PageTable* kernel_root) {
         return -1;
     }
 
-    for (int i = 0; i < g_task_table.high_water(); ++i) {
-        struct task* task = g_task_table.at(i);
-        task->clear_metadata();
-        task->state = TASK_UNUSED;
-    }
-
-
-
     g_kernel_root = kernel_root;
     g_user_reaper_id = -1;
     current_task = IDLE_TASK_ID;
@@ -529,19 +521,6 @@ int sched_exec_path_args(
         path_address, path_length, argv_address, argc);
 }
 
-long sched_duplicate_file(
-    struct trap_frame *frame,
-    long source_fd, long target_fd
-) {
-    task* current = current_user_task_for_syscall(frame);
-    if (current == nullptr) {
-        return -1;
-    }
-
-    return tinyos::fs::syscall_dup2(
-        *current->proc, source_fd, target_fd);
-}
-
 int sched_configure_user_reaper(int task_id) {
 
     if (g_user_reaper_id != tinyos::kNoParentId ||
@@ -650,64 +629,13 @@ const Sv39PageTable* sched_current_user_root(void) {
     return current == nullptr ? nullptr : current->proc->root();
 }
 
-long sched_open_file(
-    struct trap_frame* frame,
-    uintptr_t path_address, uint64_t path_length
-) {
-    task* current = current_user_task_for_syscall(frame);
-    if (current == nullptr) {
-        return -1;
-    }
-    return tinyos::fs::syscall_open_file(
-        *current->proc,
-        path_address,
-        path_length);
-}
-long sched_read_file(
-    struct trap_frame* frame,
-    long requested_fd,
-    uintptr_t destination_address,
-    uint64_t length
-) {
+long sched_file_syscall(struct trap_frame* frame) {
     task* current = current_user_task_for_syscall(frame);
     if (current == nullptr) {
         return -1;
     }
 
-    return tinyos::fs::syscall_read(
-        *current->proc,
-        requested_fd,
-        destination_address,
-        length);
-}
-long sched_write_file(
-    struct trap_frame* frame, long requested_fd,
-    uintptr_t source_address, uint64_t length
-) {
-    const task* current = current_user_task_for_syscall(frame);
-    if (current == nullptr) {
-        return -1;
-    }
-
-    return tinyos::fs::syscall_write_fd(
-        *current->proc,
-        requested_fd,
-        source_address,
-        length);
-}
-
-long sched_close_file(
-    struct trap_frame* frame,
-    long requested_fd
-) {
-    task* current = current_user_task_for_syscall(frame);
-    if (current == nullptr) {
-        return -1;
-    }
-
-    return tinyos::fs::syscall_close(
-        *current->proc,
-        requested_fd);
+    return tinyos::fs::dispatch_file_syscall(*current->proc, *frame);
 }
 
 int scheduler_start(void) {

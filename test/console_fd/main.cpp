@@ -550,6 +550,11 @@ void test_console_read_failure_and_retry() {
     require(fd >= 0, "open a console for transactional reads");
     supply({});
     const auto polls = g_capture.reads;
+    unsigned char pending_byte = 0xa5;
+    const auto* file = fixture.process.find_open_file(static_cast<int>(fd));
+    require_equal(file->read_current({&pending_byte, 1}), long{SYSCALL_ERR_WOULD_BLOCK},
+                  "the console file reports temporarily empty input");
+    require_equal(pending_byte, static_cast<unsigned char>(0xa5), "an empty stream leaves output alone");
     require_equal(fs::syscall_read(fixture.process, fd, 0, 0), 0L, "zero-length console read succeeds with an invalid destination");
     require_equal(g_capture.reads, polls, "zero-length reads do not poll hardware");
     require_equal(fs::syscall_read(fixture.process, fd, 0, 1), long{SYSCALL_ERR_WOULD_BLOCK},

@@ -31,6 +31,11 @@ public:
     int initialize_standard_stream(OpenFilePool& pool) noexcept;
     int inherit_from(OpenFilePool& pool, const FileDescriptorTable& source) noexcept;
 
+    int first_free_fd() const noexcept;
+    int open_disk(
+        OpenFilePool& pool, const DiskFile& file,
+        OpenFileAccess access = OpenFileAccess::ReadOnly
+    ) noexcept;
     int duplicate_to(OpenFilePool& pool, int source_fd, int target_fd) noexcept;
     void adopt(FileDescriptorTable& source) noexcept;
 private:

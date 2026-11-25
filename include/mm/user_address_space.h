@@ -10,6 +10,9 @@ typedef struct UserAddressSpace {
     Sv39PageTable* root;                 // Owned private root page.
     const Sv39PageTable* kernel_root;     // Borrowed permanent kernel template.
     UserMemory user_memory;
+#ifdef __cplusplus
+    bool empty() const noexcept;
+#endif
 } UserAddressSpace;
 
 #ifdef __cplusplus

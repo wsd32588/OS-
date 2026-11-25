@@ -14,6 +14,9 @@ OPTIMIZATION ?= -O0
 KERNEL_TRACE ?= 0
 CONSOLE_MODE ?= kdbg
 BLOCK_PROBE ?= 0
+DISK_FS ?=0
+QEMU_DISK_IMAGE ?=
+QEMU_DISK_READONLY ?= on
 
 ifeq ($(CONSOLE_MODE),kdbg)
 CONSOLE_USER_IO := 0
@@ -34,6 +37,22 @@ ifneq ($(BLOCK_PROBE),1)
 $(error BLOCK_PROBE must be 0 or 1)
 endif
 endif
+ifneq ($(DISK_FS),0)
+ifneq ($(DISK_FS),1)
+$(error DISK_FS must be 0 or 1)
+endif
+endif
+ifeq ($(BLOCK_PROBE),1)
+ifeq ($(DISK_FS),1)
+$(error BLOCK_PROBE=1 and DISK_FS=1 are mutually exclusive)
+endif
+endif
+ifneq ($(QEMU_DISK_READONLY),on)
+ifneq ($(QEMU_DISK_READONLY),off)
+$(error QEMU_DISK_READONLY must be on or off)
+endif
+endif
+
 TASK_STRESS_ROUNDS ?= 500
 
 ARCH_FLAGS = -march=rv64imac_zicsr_zifencei \
@@ -70,7 +89,8 @@ USER_COMMON_OBJS = \
 USER_DEMO_OBJS = $(USER_COMMON_OBJS) \
     $(USER_BUILD_DIR)/main.o
 USER_WORKER_OBJS = $(USER_COMMON_OBJS) \
-    $(USER_BUILD_DIR)/worker.o
+    $(USER_BUILD_DIR)/worker.o \
+    $(USER_BUILD_DIR)/matmul_demo.o
 USER_OBJS = $(sort $(USER_DEMO_OBJS) $(USER_WORKER_OBJS))
 
 USER_CFLAGS = $(ARCH_FLAGS) -std=c11 -Wall -Wextra $(OPTIMIZATION) -g \
@@ -102,6 +122,12 @@ OBJS = \
 	kernel/fs/open_file.o \
 	kernel/fs/file_descriptor_table.o \
 	kernel/fs/file_service.o \
+    kernel/storage/block_cache.o \
+    kernel/storage/data_bitmap.o \
+    kernel/storage/disk_directory.o \
+    kernel/storage/disk_file.o \
+    kernel/storage/disk_inode.o \
+    kernel/storage/superblock.o \
     kernel/task/timer.o \
     kernel/task/sched.o \
 	kernel/task/task.o \
@@ -138,15 +164,15 @@ $(KERNEL_CONFIG_HEADER): FORCE
 	@printf '%s\n' \
 		'#define TINYOS_KERNEL_TRACE $(KERNEL_TRACE)' \
 		'#define TINYOS_CONSOLE_USER_IO $(CONSOLE_USER_IO)' \
-		'#define TINYOS_BLOCK_PROBE $(BLOCK_PROBE)' > $@.tmp
+		'#define TINYOS_BLOCK_PROBE $(BLOCK_PROBE)' \
+		'#define TINYOS_DISK_FS $(DISK_FS)' > $@.tmp
 	@if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv -f $@.tmp $@; fi
 
 FORCE:
 
-ifeq ($(BLOCK_PROBE),1)
-OBJS += kernel/drivers/virtio_block.o kernel/storage/block_cache.o
+ifneq ($(filter 1,$(BLOCK_PROBE) $(DISK_FS)),)
+OBJS += kernel/drivers/virtio_block.o
 endif
-
 $(OBJS): $(KERNEL_CONFIG_HEADER)
 
 
@@ -188,12 +214,25 @@ kernel.elf: $(OBJS) linker.ld
 	$(LD) -T linker.ld $(OBJS) -o $@
 
 qemu: kernel.elf
-	$(QEMU) \
-		-machine virt \
-		-m 128M \
-		-nographic \
-		-bios default \
-		-kernel kernel.elf
+	@image="$(QEMU_DISK_IMAGE)"; \
+	if [ -n "$$image" ]; then \
+		$(QEMU) \
+			-machine virt \
+			-m 128M \
+			-nographic \
+			-bios default \
+			-kernel kernel.elf \
+			-global virtio-mmio.force-legacy=false \
+			-drive "if=none,format=raw,readonly=$(QEMU_DISK_READONLY),id=tinyosdisk,file=$$image" \
+			-device virtio-blk-device,drive=tinyosdisk,bus=virtio-mmio-bus.0; \
+	else \
+		$(QEMU) \
+			-machine virt \
+			-m 128M \
+			-nographic \
+			-bios default \
+			-kernel kernel.elf; \
+	fi
 
 debug: kernel.elf
 	$(QEMU) \

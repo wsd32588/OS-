@@ -20,6 +20,10 @@ int configure_builtin_programs(
     const UserMemoryLayout& memory_layout
 );
 
+int prepare_user_space_from_elf(
+    std::span<const unsigned char> image, UserAddressSpace& output,
+    uintptr_t& entry_out, uintptr_t& stack_top_out
+);
 int prepare_builtin_user_space(
     uint64_t program_id,
     UserAddressSpace& output,

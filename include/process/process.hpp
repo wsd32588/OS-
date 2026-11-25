@@ -5,6 +5,7 @@
 #include "task/task_exit_info.h"
 #include "fs/file_descriptor_table.hpp"
 
+#include <cstdint>
 #include <span>
 namespace tinyos {
 
@@ -34,7 +35,7 @@ public:
     bool resources_empty() const noexcept;
     int reset();
 
-    int open_file(std::span<const char> path) noexcept;
+    int open_file(std::span<const char> path, std::uint64_t flags = 0) noexcept;
     fs::OpenFile* find_open_file(int fd) noexcept;
     const fs::OpenFile* find_open_file(int fd) const noexcept;
     int close_file(int fd) noexcept;

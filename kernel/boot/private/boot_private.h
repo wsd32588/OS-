@@ -50,11 +50,13 @@ uint64_t boot_enable_paging(Sv39PageTable *kernel_root);
 #if TINYOS_BLOCK_PROBE
 void boot_probe_block_read(void);
 #endif
+#if TINYOS_DISK_FS
+void boot_mount_disk(void);
+#endif
 void boot_start_user(
     Sv39PageTable *kernel_root,
     uint64_t satp_value);
 void boot_start_scheduler(void);
-
 #ifdef __cplusplus
 }
 #endif

@@ -3,6 +3,9 @@
 
 #include <stdint.h>
 
+// 目标 QEMU virt 平台的 time CSR 频率。
+#define TINYOS_TIMEBASE_HZ UINT64_C(10000000)
+
 #ifdef __cplusplus
 extern "C" {
 #endif

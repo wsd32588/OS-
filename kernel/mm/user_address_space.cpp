@@ -110,6 +110,19 @@ static bool user_address_space_root_is_active(const Sv39PageTable* root) {
     return mode == 8 && current_root_ppn == expected_root_ppn;
 }
 
+bool UserAddressSpace::empty() const noexcept {
+    if (root != nullptr || kernel_root != nullptr || !user_address_space_memory_is_empty(*this)) {
+        return false;
+    }
+
+    for (const UserMemoryPage& page : user_memory.pages) {
+        if (page.physical_page != nullptr || page.virtual_address != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 int user_address_space_create(
     const Sv39PageTable* kernel_root,
     UserAddressSpace* output
@@ -140,21 +153,8 @@ int user_address_space_clone(
     const UserAddressSpace* source,
     UserAddressSpace* output
 ) {
-    if (source == nullptr ||
-        output == nullptr ||
-        source == output ||
-        output->kernel_root != nullptr ||
-        output->root != nullptr ||
-        output->user_memory.root != nullptr ||
-        output->user_memory.page_count != 0) {
+    if (source == nullptr || output == nullptr || source == output || !output->empty()) {
         return SV39_ERR_INVALID_ARGUMENT;
-    }
-
-    for (const UserMemoryPage& page : output->user_memory.pages) {
-        if (page.physical_page != nullptr ||
-            page.virtual_address != 0) {
-            return SV39_ERR_INVALID_ARGUMENT;
-        }
     }
 
     if (!valid_root(source->kernel_root) ||

@@ -201,4 +201,30 @@ int FileDescriptorTable::duplicate_to(
     return target_fd;
 }
 
+int FileDescriptorTable::first_free_fd() const noexcept {
+    for (std::size_t i = 0; i < kCapacity; ++i) {
+        if (entries_[i] == nullptr) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+int FileDescriptorTable::open_disk(
+    OpenFilePool& pool, const DiskFile& file, OpenFileAccess access
+) noexcept {
+    const int fd = first_free_fd();
+    if (fd < 0) {
+        return -1;
+    }
+
+    OpenFile* opened = pool.acquire_disk(file, access);
+    if (opened == nullptr) {
+        return -1;
+    }
+
+    entries_[fd] = opened;
+    return fd;
+}
+
 }

@@ -2,8 +2,14 @@
 #define TINYOS_FS_OPEN_FILE_HPP
 
 #include <stddef.h>
+#include <cstdint>
 #include <span>
 
+#include "storage/block_cache.hpp"
+
+namespace tinyos::storage {
+struct SuperblockLayout;
+}
 namespace tinyos::fs {
 struct BuiltinFile;
 
@@ -11,12 +17,20 @@ enum class OpenFileKind {
     None,
     Builtin,
     Console,
+    Disk
 };
 
 enum class OpenFileAccess {
     ReadOnly,
     WriteOnly,
     ReadWrite,
+};
+
+struct DiskFile {
+    storage::BlockCache* cache{};
+    const storage::SuperblockLayout* layout{};
+    std::uint32_t inode_id{};
+    storage::BlockCacheIO io{};
 };
 
 class OpenFile {
@@ -30,20 +44,23 @@ public:
     const BuiltinFile* file() const noexcept;
     size_t offset() const noexcept;
     size_t reference_count() const noexcept;
+    // 读取待交付的字节。暂时为空返回 -2，EOF 或零长度返回 0。
+    // 正数结果在交付后由 commit_read 提交。
     long read_current(std::span<unsigned char> destination) const noexcept;
-    int commit_read(size_t count)noexcept;
+    int commit_read(size_t count) noexcept;
 
     OpenFileAccess access() const noexcept;
     bool can_read() const noexcept;
     bool can_write() const noexcept;
     OpenFileKind kind() const noexcept;
-    long write(std::span<const unsigned char> source) const noexcept;
+    long write(std::span<const unsigned char> source) noexcept;
 
 private:
     friend class OpenFilePool;
     OpenFileAccess access_{OpenFileAccess::ReadOnly};
     OpenFileKind kind_{OpenFileKind::None};
     const BuiltinFile* file_{};
+    DiskFile disk_file_{};
     size_t offset_{};
     size_t reference_count_{};
 };
@@ -61,6 +78,9 @@ public:
         OpenFileAccess access = OpenFileAccess::ReadWrite
     ) noexcept;
     OpenFile* acquire(const BuiltinFile& file) noexcept;
+    OpenFile* acquire_disk(
+        const DiskFile& file, OpenFileAccess access = OpenFileAccess::ReadOnly
+    ) noexcept;
     bool retain(OpenFile* file) noexcept;
     void release(OpenFile* file) noexcept;
     size_t in_use() const noexcept;

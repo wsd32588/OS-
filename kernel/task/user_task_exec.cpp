@@ -34,6 +34,7 @@ constexpr unsigned long kSstatusSpie = 1UL << 5;
 constexpr size_t kMaxExecArguments = 4;       // argv 最多 4 项（含 argv[0]）
 constexpr size_t kMaxExecArgumentBytes = 64;  // 每个字符串最多 63 字节 + NUL
 constexpr uintptr_t kStackAlignment = 16;     // RISC-V 入口栈必须 16 字节对齐
+constexpr size_t kMaxDiskElfBytes = 32 * 1024;
 
 static_assert(sizeof(uintptr_t) == 8);
 
@@ -47,6 +48,11 @@ struct PreparedArguments {
     size_t count;
 };
 
+struct ExecSource {
+    uint64_t builtin_id{};
+    std::span<const unsigned char> disk_image{};
+};
+
 [[noreturn]] void exec_commit_fail(const char* reason) {
     uart_puts(reason);
     for (;;) {
@@ -54,16 +60,11 @@ struct PreparedArguments {
     }
 }
 
-/*
- * 把用户路径解析成已登记的内置程序编号。
- * 路径只用于 lookup 身份，真正比较的是 BuiltinFile 记录地址；
- * 因此不能硬编码 "/bin/worker"，也不能比较 ELF 字节。
- */
-bool resolve_program_id(
+bool resolve_exec_source(
     const Sv39PageTable* old_root,
     uintptr_t path_address,
     uint64_t path_length,
-    uint64_t& program_id
+    ExecSource& source
 ) {
     if (!fs::file_service_ready() || old_root == nullptr || path_length == 0 ||
         path_length > fs::kMaxBuiltinPathLength) {
@@ -78,7 +79,23 @@ bool resolve_program_id(
 
     const std::span<const char> path{path_buffer, length};
     const fs::BuiltinFile* file = fs::lookup_file(path);
-    return file != nullptr && find_builtin_program(*file, program_id) == 0;
+    if (file != nullptr) {
+        uint64_t builtin_id{};
+        if (find_builtin_program(*file, builtin_id) != 0) {
+            return false;
+        }
+        source = ExecSource{.builtin_id = builtin_id};
+        return true;
+    }
+
+    // 单 hart 下，exec 从读盘到复制 ELF 段全程关中断且不会主动让出。
+    static unsigned char disk_buffer[kMaxDiskElfBytes]{};
+    const long count = fs::read_disk_file(path, disk_buffer);
+    if (count <= 0) {
+        return false;
+    }
+    source = ExecSource{.disk_image = {disk_buffer, static_cast<size_t>(count)}};
+    return true;
 }
 
 /*
@@ -215,7 +232,7 @@ int exec_impl(
     task& current,
     trap_frame& frame,
     const Sv39PageTable* kernel_root,
-    uint64_t program_id,
+    const ExecSource& source,
     uintptr_t argument,
     const PreparedArguments* arguments
 ) {
@@ -223,8 +240,9 @@ int exec_impl(
     uintptr_t entry{};
     uintptr_t stack_top{};
 
-    int result = prepare_builtin_user_space(program_id, candidate, entry, stack_top);
-
+    int result = source.disk_image.empty()
+        ? prepare_builtin_user_space(source.builtin_id, candidate, entry, stack_top)
+        : prepare_user_space_from_elf(source.disk_image, candidate, entry, stack_top);
     if (result != SV39_OK) {
         if (user_address_space_release(&candidate) != SV39_OK) {
             uart_puts("exec: candidate cleanup failed\n");
@@ -322,7 +340,7 @@ int exec(
     uint64_t program_id,
     uintptr_t argument
 ) {
-    return exec_impl(current, frame, kernel_root, program_id, argument, nullptr);
+    return exec_impl(current, frame, kernel_root, {.builtin_id = program_id}, argument, nullptr);
 }
 
 /* 按路径 exec，不带 argv。 */
@@ -334,12 +352,12 @@ int exec_path(
     uint64_t path_length,
     uintptr_t argument
 ) {
-    uint64_t program_id{};
-    if (!resolve_program_id(current.proc->root(), path_address, path_length, program_id)) {
+    ExecSource source{};
+    if (!resolve_exec_source(current.proc->root(), path_address, path_length, source)) {
         return -1;
     }
 
-    return exec(current, frame, kernel_root, program_id, argument);
+    return exec_impl(current, frame, kernel_root, source, argument, nullptr);
 }
 
 /* 按路径 exec，并把用户 argv 复制到新栈。 */
@@ -353,16 +371,16 @@ int exec_path_args(
     uint64_t argc
 ) {
     const Sv39PageTable* old_root = current.proc->root();
-    uint64_t program_id{};
-    if (!resolve_program_id(old_root, path_address, path_length, program_id)) {
-        return -1;
-    }
-
     PreparedArguments arguments{};
     if (!copy_exec_arguments(old_root, argv_address, argc, arguments)) {
         return -1;
     }
 
-    return exec_impl(current, frame, kernel_root, program_id, 0, &arguments);
+    ExecSource source{};
+    if (!resolve_exec_source(old_root, path_address, path_length, source)) {
+        return -1;
+    }
+
+    return exec_impl(current, frame, kernel_root, source, 0, &arguments);
 }
 } // namespace tinyos::user_task

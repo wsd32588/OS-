@@ -13,24 +13,7 @@ const TaskExitInfo& Process::exit_info() const noexcept {
 }
 
 bool Process::resources_empty() const noexcept {
-    if (user_space_.root != nullptr ||
-        user_space_.kernel_root != nullptr ||
-        user_space_.user_memory.root != nullptr ||
-        !files_.empty() ||
-        user_space_.user_memory.page_count != 0
-    ) {
-        return false;
-    }
-
-    for (const UserMemoryPage& page : user_space_.user_memory.pages) {
-        if (page.physical_page != nullptr ||
-            page.virtual_address != 0
-        ) {
-            return false;
-        }
-    }
-
-    return true;
+    return files_.empty() && user_space_.empty();
 }
 
 
@@ -77,13 +60,10 @@ int Process::release_address_space() {
 }
 
 int Process::open_file(
-    std::span<const char> path
-) noexcept{
-    if (path.empty()) {
-        return -1;
-    }
-
-    return fs::open_file(files_, path);
+    std::span<const char> path,
+    std::uint64_t flags
+) noexcept {
+    return fs::open_file(files_, path, flags);
 }
 
 fs::OpenFile* Process::find_open_file(

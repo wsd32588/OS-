@@ -1,6 +1,8 @@
 # TinyOS 改造批次索引
 
-更新：2026-11-21。这里的编号只用于 TinyOS 改造线，独立于 [rCore 学习批次](../../experiments/rcore-learning/README.md)。
+更新：2026-11-26。这里的编号只用于 TinyOS 改造线，独立于 [rCore 学习批次](../../experiments/rcore-learning/README.md)。
+
+> 快速导航：[TinyOS 架构与函数索引](TINYOS_ARCHITECTURE.md)
 
 每个完整批次只使用一份文档，在其中持续维护任务、接口、修改记录、验证和问答。总路线见 [TINYOS_EVOLUTION.md](../TINYOS_EVOLUTION.md)。
 
@@ -45,13 +47,55 @@
 | [BATCH35](BATCH35_VIRTIO_BLOCK_READ.md) | 2026-11-20—21 | QEMU VirtIO 块设备只读接入，固定 P0 通过，三题已归档 |
 | [BATCH36](BATCH36_VIRTIO_BLOCK_WRITE.md) | 2026-11-21 | VirtIO 单扇区写入与读回，固定 P0 通过，三题已归档 |
 | [BATCH37](BATCH37_SINGLE_SLOT_BLOCK_CACHE.md) | 2026-11-21 | 单槽块缓存与显式写回，固定 P0 通过，三题已归档 |
-| [BATCH38](BATCH38_SUPERBLOCK_LAYOUT.md) | 2026-11-21 | 超级块解码与磁盘布局校验，任务已交付 |
+| [BATCH38](BATCH38_SUPERBLOCK_LAYOUT.md) | 2026-11-21—22 | 超级块解码与磁盘布局校验，固定 P0 通过，三题已归档 |
+| [BATCH39](BATCH39_DATA_BITMAP.md) | 2026-11-22 | 数据位图的分配与释放，固定 P0 通过，三题已归档 |
+| [BATCH40](BATCH40_DISK_INODE.md) | 2026-11-22 | 按编号定位和解码磁盘 inode，固定 P0 通过，三题已归档 |
+| [BATCH41](BATCH41_DISK_FILE_READ.md) | 2026-11-22 | 按 inode 和文件偏移读取普通文件，固定 P0 通过，三题已归档 |
+| [BATCH42](BATCH42_ROOT_DIRECTORY_LOOKUP.md) | 2026-11-22—23 | 从磁盘根目录按文件名查找 inode，固定 P0 通过，三题已归档 |
+| [BATCH43](BATCH43_INITIALIZE_DISK_INODE.md) | 2026-11-23 | 初始化并写回已预留的空文件 inode，固定 P0 通过，三题已归档 |
+| [BATCH44](BATCH44_INODE_BITMAP.md) | 2026-11-23 | 从 inode 位图分配编号，固定 P0 通过，三题已归档 |
+| [BATCH45](BATCH45_CREATE_EMPTY_ROOT_FILE.md) | 2026-11-23—24 | 在根目录创建空文件，固定 P0 通过，三题已归档 |
+| [BATCH46](BATCH46_WRITE_EMPTY_DISK_FILE.md) | 2026-11-24 | 首次写入空普通文件，固定 P0 通过，三题已归档 |
+| [BATCH47](BATCH47_READ_ONLY_DISK_FD.md) | 2026-11-24 | 通过用户 FD 读取磁盘文件，固定 P0 通过，三题已归档 |
+| [BATCH48](BATCH48_SHELL_DISK_INPUT.md) | 2026-11-24 | 从 shell 读取磁盘文件，固定 P0 通过，三题已归档 |
+| [BATCH49](BATCH49_USER_DISK_WRITE.md) | 2026-11-25 | 从用户态创建并首次写入磁盘文件，固定 P0 通过，三题已归档 |
+| [BATCH50](BATCH50_CROSS_SECTOR_FILE_READ.md) | 2026-11-25 | 跨扇区读取普通文件，固定 P0 通过，三题已归档 |
+| [BATCH51](BATCH51_EXEC_DISK_ELF.md) | 2026-11-25—26 | 从磁盘执行用户 ELF，固定 P0 通过 |
+| [BATCH52](BATCH52_LIST_DISK_ROOT.md) | 2026-11-26 | `ls /disk` 枚举磁盘根目录，选做 |
 
-最近完整归档 **BATCH37**。单槽块缓存、固定 P0 和三题集中澄清均已完成。
+最近完整归档 **BATCH50**。跨扇区读取、宿主与 QEMU 验收和三题集中澄清均已完成。
 
 ## 当前批次与近期归档
 
-[BATCH38 读取超级块与校验磁盘布局](BATCH38_SUPERBLOCK_LAYOUT.md) 是当前批次。读扇区 `0`，逐字段解码并校验布局，成功后交付四个区域的范围。
+[BATCH52 用 `ls /disk` 列出磁盘根目录](BATCH52_LIST_DISK_ROOT.md) 留作存储扩展，任务与验收镜像已备好。沿用现有目录项，逐条交付文件名。
+
+[BATCH51 从磁盘执行用户 ELF](BATCH51_EXEC_DISK_ELF.md) 已通过固定 P0。正式 shell 执行 `/disk/app`，保留输入重定向，拒绝截断 ELF 后继续接受命令。
+
+[BATCH50 跨扇区读取普通文件](BATCH50_CROSS_SECTOR_FILE_READ.md) 已通过固定 P0，并归档三题。现有 `read` 和 shell 重定向精确读回 520 字节的磁盘文件。
+
+[BATCH49 从用户态创建并首次写入磁盘文件](BATCH49_USER_DISK_WRITE.md) 已通过固定 P0，并归档三题。用户程序打开可写 FD 并写入，重启后用现有输入重定向读回。
+
+[BATCH48 从 shell 读取磁盘文件](BATCH48_SHELL_DISK_INPUT.md) 已通过正式启动验收，并归档三题。启用 `DISK_FS=1` 后，现有 shell 与 worker 完成只读磁盘的输入重定向。
+
+[BATCH47 通过用户 FD 读取磁盘文件](BATCH47_READ_ONLY_DISK_FD.md) 已通过宿主与 QEMU 验收，并归档三题。隔离启动中用户通过 `/disk/new` 读到 2 字节、3 字节和 EOF，整图不变。
+
+[BATCH46 首次写入空普通文件](BATCH46_WRITE_EMPTY_DISK_FILE.md) 已通过宿主和 QEMU 验收，并归档三题。写回位图、内容、inode 后，重启按名读回 5 字节。
+
+[BATCH45 在根目录创建空文件](BATCH45_CREATE_EMPTY_ROOT_FILE.md) 已通过宿主和 QEMU 验收，并归档三题。分配并初始化 inode 后追加目录项，最后更新根目录长度。
+
+[BATCH44 从 inode 位图分配编号](BATCH44_INODE_BITMAP.md) 已通过固定 P0 并归档三题。QEMU 写回编号 1 后，另一次只读启动在内存副本试分配得到 2。第 5 节记录证据，第 6 节记录原答与澄清。
+
+[BATCH43 初始化并写回空文件 inode](BATCH43_INITIALIZE_DISK_INODE.md) 已通过固定 P0 并归档三题。两个独立 QEMU 启动完成写入与读回，见第 5 节。三题原答与澄清见第 6 节。
+
+[BATCH42 从根目录按文件名查找 inode](BATCH42_ROOT_DIRECTORY_LOOKUP.md) 已通过固定 P0 并归档三题。真实 QEMU 查 `hello` 得到 inode 17，经 B41 读出 13 字节，见第 6 节。原答与澄清见第 7 节。
+
+[BATCH41 按 inode 读取普通文件](BATCH41_DISK_FILE_READ.md) 已通过固定 P0 并归档三题。真实 QEMU 读到 inode 17 的 13 字节内容，见第 6 节，原答与澄清见第 7 节。
+
+[BATCH40 按编号定位和解码磁盘 inode](BATCH40_DISK_INODE.md) 已通过固定 P0 并归档三题。宿主定位与解码、真实 QEMU 按编号读取见第 6 节，三题见第 7 节。
+
+[BATCH39 数据位图的分配与释放](BATCH39_DATA_BITMAP.md) 已通过固定 P0 并归档三题。宿主分配与释放、真实 QEMU 位图写回见第 6 节，三题见第 7 节。
+
+[BATCH38 读取超级块与校验磁盘布局](BATCH38_SUPERBLOCK_LAYOUT.md) 已通过固定 P0 并归档三题。合法镜像与坏魔数拒绝见第 6 节，三题见第 7 节。
 
 [BATCH37 单槽块缓存与显式写回](BATCH37_SINGLE_SLOT_BLOCK_CACHE.md) 已通过固定 P0 并归档三题。写回边界及故障保留旧槽见第 6 节，三题见第 7 节。
 

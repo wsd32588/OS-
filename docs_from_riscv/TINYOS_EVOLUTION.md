@@ -1,12 +1,44 @@
 # TinyOS 改造路线图
 
-更新：2026-11-21。
+更新：2026-11-26。
+
+> 快速导航：[TinyOS 架构与函数索引](tinyos/TINYOS_ARCHITECTURE.md)
 
 本文件只维护路线、批次入口和仍然有效的限制。每个完整批次使用一份独立文档，目标、接口、修改、验证和问答都在对应文件中持续更新。
 
 ## 当前状态
 
-[BATCH38 读取超级块与校验磁盘布局](tinyos/BATCH38_SUPERBLOCK_LAYOUT.md) 已交付任务。先从扇区 `0` 读取 v1 记录，验证容量并计算四个区域的范围。
+第六章验收后已收拢 `mm`、`task`、`fs` 的共用逻辑。进程通过 `UserAddressSpace::empty()` 检查地址空间资源，FD 系统调用共用调度入口，磁盘 `open` 和 `exec` 使用同一套文件定位。宿主、进程和 B49 至 B51 回归通过。[收尾记录](../MEMORY.MD#第六章收尾整理2026-11-26)
+
+[BATCH52 用 `ls /disk` 列出磁盘根目录](tinyos/BATCH52_LIST_DISK_ROOT.md) 留作存储选做，任务与验收镜像已备好。
+
+[BATCH51 从磁盘执行用户 ELF](tinyos/BATCH51_EXEC_DISK_ELF.md) 已通过固定 P0，TinyOS 的第六章存储主线收尾。19、20 号沿用原路径 exec，复用跨扇区读取与已有 ELF 装载器。
+
+[BATCH50 跨扇区读取普通文件](tinyos/BATCH50_CROSS_SECTOR_FILE_READ.md) 已通过固定 P0，并归档三题。普通文件按 inode 记录的连续数据扇区读取，正式 shell 精确读回 520 字节。
+
+[BATCH49 用户态创建和首次写入](tinyos/BATCH49_USER_DISK_WRITE.md) 已通过固定 P0，并归档三题。可写挂载下用户程序经 FD 创建文件并写入，重启后由正式 shell 只读读回。
+
+[BATCH48 从 shell 读取磁盘文件](tinyos/BATCH48_SHELL_DISK_INPUT.md) 已通过正式启动验收，并归档三道理解题。通过 `DISK_FS=1` 挂载只读盘，沿用现有 shell 的输入重定向。
+
+[BATCH47 通过用户 FD 读取磁盘文件](tinyos/BATCH47_READ_ONLY_DISK_FD.md) 已通过宿主与 QEMU 验收，并归档三道理解题。隔离启动中用户通过 `/disk/new` 打开只读磁盘 FD，沿用现有 `open/read/close`。
+
+[BATCH46 首次写入空普通文件](tinyos/BATCH46_WRITE_EMPTY_DISK_FILE.md) 已通过宿主和 QEMU 验收，并归档三道理解题。给已创建的空文件分配一个数据扇区，写回位图和内容后更新 inode，重启按名读回。
+
+[BATCH45 在根目录创建空文件](tinyos/BATCH45_CREATE_EMPTY_ROOT_FILE.md) 已通过宿主和 QEMU 验收，并归档三道理解题。分配 inode、初始化记录和追加目录项后，以根 inode 长度更新发布名字。
+
+[BATCH44 从 inode 位图分配编号](tinyos/BATCH44_INODE_BITMAP.md) 已通过固定 P0 并归档三题。隔离 QEMU 写回编号 1 后，另一台只读 QEMU 在内存副本试分配得到 2，见第 5、6 节。
+
+[BATCH43 初始化并写回空文件 inode](tinyos/BATCH43_INITIALIZE_DISK_INODE.md) 已通过固定 P0 并归档三题。正常退出后用另一台 QEMU 重新读出已写入的空文件 inode，见第 5、6 节。
+
+[BATCH42 从根目录按文件名查找 inode](tinyos/BATCH42_ROOT_DIRECTORY_LOOKUP.md) 已通过固定 P0 并归档三题。真实 QEMU 从根目录查到 inode 17，经 B41 读出 13 字节，见第 6、7 节。
+
+[BATCH41 按 inode 读取普通文件](tinyos/BATCH41_DISK_FILE_READ.md) 已通过固定 P0 并归档三题。真实 QEMU 从单扇区文件交付 13 字节，见第 6、7 节。
+
+[BATCH40 按编号定位和解码磁盘 inode](tinyos/BATCH40_DISK_INODE.md) 已通过固定 P0 并归档三题。真实 QEMU 按编号读出一条普通文件记录，见第 6、7 节。
+
+[BATCH39 数据位图的分配与释放](tinyos/BATCH39_DATA_BITMAP.md) 已通过固定 P0 并归档三题。宿主验证有效位边界，隔离 QEMU 验证经块缓存写回位图，见第 6、7 节。
+
+[BATCH38 读取超级块与校验磁盘布局](tinyos/BATCH38_SUPERBLOCK_LAYOUT.md) 已通过固定 P0 并归档三题。真实 QEMU 验证合法布局和坏魔数拒绝，见第 6、7 节。
 
 [BATCH37 单槽块缓存与显式写回](tinyos/BATCH37_SINGLE_SLOT_BLOCK_CACHE.md) 已完成实现、固定 P0 和三题归档，见第 6、7 节。
 
@@ -146,11 +178,12 @@ rCore 第一至第四章的本轮学习已经收尾，当前以 TinyOS 为主；
 | --- | --- | --- |
 | boot | 选择镜像和演示布局、启动任务 | 布局策略留在启动侧 |
 | user_loader | 校验、分配、复制、映射、刷新和失败清理 | 两个LOAD，代码/栈各一页，数据最多14页，完整范围限制用户根槽1 |
-| UserAddressSpace | 私有根归属、模板借用和外层销毁 | 借用槽0/2、私有槽1，活动根拒绝释放，根free失败可重试 |
+| UserAddressSpace | 私有根归属、模板借用、资源状态和外层销毁 | 借用槽0/2、私有槽1，活动根拒绝释放，根free失败可重试 |
 | UserMemory | 记录页归属并显式释放 | 借用root，最多16条内容页记录，支持部分释放重试 |
 | user_access | 按用户映射和权限复制数据 | 读取逐页V/R/U，写回逐页V/R/W/U，后页失败可留下合法前缀；不改映射或归属 |
 | Process与创建服务 | 空间/退出记录拥有关系，内置ELF创建和运行快照复制 | Process不持有Task栈或第二套PID；SPAWN/FORK最后转移空间并发布Task，部分复制失败保持归属待清理 |
 | task/scheduler | 固定槽/公开ID、调度状态/现场、终止与收集编排 | 五槽静态8KiB内核栈，可运行期创建与复用，限父收集与根收养；进程内部页操作交给Process/MM |
+| fs | 查找或打开文件、管理 FD 与打开对象、执行文件 I/O | 调度侧统一校验调用者，文件系统分发 FD 操作。读数据成功复制给用户后，才推进文件偏移或消费流数据 |
 | Sv39PageTable 与地址/PTE 类型 | 构表、查询、解除映射和空表回收 | 4 KiB 叶；表页仍为 512 个原始条目 |
 | PMM | 分配、清零和归还物理页 | 单 hart、固定可分配区间 |
 | RISC-V 架构层 | satp、TLB、trap 等硬件操作 | 与可在宿主验证的软件构表分开 |
@@ -173,19 +206,34 @@ MMU 是 CPU 硬件。软件内存子系统按分配器、页表、用户内存�
 
 ### rCore 第 6 章存储后端
 
-TinyOS 当前的普通文件来自内核内置的只读数据。完成第 6 章的存储后端时，先按块编号访问磁盘，
-然后才能解释磁盘上的 inode 和目录项。继续这个方向时，可以按以下顺序分批推进。
+TinyOS 已能从内置文件系统和只读磁盘向用户态交付普通文件。存储后端从按编号访问磁盘扇区开始，
+逐步接上 inode、目录项和用户 FD。
 
 1. 定义块读接口，先让 TinyOS 在 QEMU 中从一张测试磁盘镜像读出已知扇区，并校验返回的字节。已在 [BATCH35](tinyos/BATCH35_VIRTIO_BLOCK_READ.md) 完成。
 2. [BATCH36](tinyos/BATCH36_VIRTIO_BLOCK_WRITE.md) 已完成单扇区写入与读回。[BATCH37](tinyos/BATCH37_SINGLE_SLOT_BLOCK_CACHE.md) 已完成单槽块缓存、显式写回和换槽失败时的数据保留。
-3. 定义磁盘布局。[BATCH38](tinyos/BATCH38_SUPERBLOCK_LAYOUT.md) 先做超级块与区域边界。后续由位图管理空闲块和 inode，再定义磁盘 inode 中的文件大小与数据块位置。
-4. 先做根目录项查找，让文件名关联到磁盘 inode。rCore 第 6 章的基础实现使用单层根目录，
+3. 定义磁盘布局。[BATCH38](tinyos/BATCH38_SUPERBLOCK_LAYOUT.md) 已完成超级块与区域边界，[BATCH39](tinyos/BATCH39_DATA_BITMAP.md) 已完成单扇区数据位图的分配与释放。[BATCH40](tinyos/BATCH40_DISK_INODE.md) 定位并解码磁盘 inode。
+4. [BATCH41](tinyos/BATCH41_DISK_FILE_READ.md) 已实现按 inode 和文件偏移读取单扇区普通文件。
+5. [BATCH42](tinyos/BATCH42_ROOT_DIRECTORY_LOOKUP.md) 已实现根目录项查找，让文件名关联到磁盘 inode。rCore 第 6 章的基础实现使用单层根目录，
    多级子目录可以在根目录查找验证后单独扩展。
-5. 实现普通文件创建、写入和重新打开，并验证重启后仍能读取写入的数据。然后把磁盘文件接入现有 FD 接口。
+6. [BATCH43](tinyos/BATCH43_INITIALIZE_DISK_INODE.md) 已将预留的空文件 inode 写入磁盘并重启读回。
+   [BATCH44](tinyos/BATCH44_INODE_BITMAP.md) 提供运行时编号分配。
+   [BATCH45](tinyos/BATCH45_CREATE_EMPTY_ROOT_FILE.md) 串起初始化和根目录命名。
+   [BATCH46](tinyos/BATCH46_WRITE_EMPTY_DISK_FILE.md) 验证首次写入单扇区内容及重启后按名读回。
+   [BATCH47](tinyos/BATCH47_READ_ONLY_DISK_FD.md) 开始把磁盘普通文件接入现有 FD 接口，先打通只读路径。
+   [BATCH48](tinyos/BATCH48_SHELL_DISK_INPUT.md) 将只读挂盘接入正式引导，通过已有 shell 重定向读回文件。
+   [BATCH49](tinyos/BATCH49_USER_DISK_WRITE.md) 将创建与首次写入接到用户 FD，实测重启后可读回。
+7. [BATCH50](tinyos/BATCH50_CROSS_SECTOR_FILE_READ.md) 扩展普通文件读取，为从磁盘加载用户 ELF 准备跨扇区读取能力。
+8. [BATCH51](tinyos/BATCH51_EXEC_DISK_ELF.md) 将磁盘上的用户 ELF 接入现有 exec，正式 shell 的执行、重定向与截断 ELF 拒绝已在 QEMU 验证。
 
 [rCore 文件与目录接口](https://rcore-os.cn/rCore-Tutorial-Book-v3/chapter6/1fs-interface.html)、
 [rCore easy-fs](https://rcore-os.cn/rCore-Tutorial-Book-v3/chapter6/2fs-implementation.html)、
 [rCore 块设备与内核接入](https://rcore-os.cn/rCore-Tutorial-Book-v3/chapter6/3using-easy-fs-in-kernel.html)。
+
+### rCore 第 7 章进程间通信与 I/O 重定向
+
+TinyOS 已有标准 FD、命令行参数、`dup2` 和 `<` 输入重定向。主线接下来推进管道，用一个进程的输出作为另一个进程的输入。[rCore 管道](https://rcore-os.cn/rCore-Tutorial-Book-v3/chapter7/2pipe.html)
+
+### 前期进程与文件接口记录
 
 BATCH11至BATCH21均已完成实现、既定P0与三题收尾；只读内置文件已接入原启动装载路径及用户显式偏移读取，内核打开文件模型已验证。
 

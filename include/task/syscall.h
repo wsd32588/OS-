@@ -23,6 +23,7 @@
 #define SYSCALL_EXEC_PATH       19
 #define SYSCALL_EXEC_PATH_ARGS  20
 #define SYSCALL_DUP2            21
+#define SYSCALL_OPEN_FLAGS      22
 #define SYSCALL_WRITE_MAX       256
 #define SYSCALL_READ_MAX        256
 #define SYSCALL_READ_FILE_MAX   SYSCALL_READ_MAX

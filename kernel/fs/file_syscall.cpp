@@ -1,21 +1,41 @@
 #include "fs/file_syscall.hpp"
 
+#include "arch/riscv/trap.h"
+#include "console/console_service.hpp"
 #include "fs/builtin_fs.hpp"
-#include "runtime/panic.h"
-#include "mm/user_access.h"
-#include "process/process.hpp"
-#include "task/syscall.h"
 #include "fs/file_service.hpp"
 #include "fs/open_file.hpp"
+#include "mm/user_access.h"
+#include "process/process.hpp"
+#include "runtime/panic.h"
 #include "task/syscall.h"
-#include "console/console_service.hpp"
 
 namespace tinyos::fs {
+
+long dispatch_file_syscall(Process& process, const trap_frame& frame) noexcept {
+    switch (frame.a7) {
+    case SYSCALL_OPEN:
+        return syscall_open_file(process, frame.a0, frame.a1);
+    case SYSCALL_OPEN_FLAGS:
+        return syscall_open_file(process, frame.a0, frame.a1, frame.a2);
+    case SYSCALL_READ:
+        return syscall_read(process, static_cast<long>(frame.a0), frame.a1, frame.a2);
+    case SYSCALL_CLOSE:
+        return syscall_close(process, static_cast<long>(frame.a0));
+    case SYSCALL_WRITE_FD:
+        return syscall_write_fd(process, static_cast<long>(frame.a0), frame.a1, frame.a2);
+    case SYSCALL_DUP2:
+        return syscall_dup2(process, static_cast<long>(frame.a0), static_cast<long>(frame.a1));
+    default:
+        return -1;
+    }
+}
 
 long syscall_open_file(
     Process& process,
     uintptr_t path_address,
-    uint64_t path_length
+    uint64_t path_length,
+    uint64_t flags
 ) noexcept {
     const Sv39PageTable* root = process.root();
 
@@ -38,7 +58,7 @@ long syscall_open_file(
 
     return process.open_file(
         std::span<const char>(
-            path_buffer, static_cast<size_t>(path_length)));
+            path_buffer, static_cast<size_t>(path_length)), flags);
 }
 
 long syscall_read(
@@ -81,15 +101,11 @@ long syscall_read(
     const long count = file->read_current(
         std::span<unsigned char>(buffer, static_cast<size_t>(length)));
 
+    if (count == 0 || count == SYSCALL_ERR_WOULD_BLOCK) {
+        return count;
+    }
     if (count < 0 || static_cast<uint64_t>(count) > length) {
         return -1;
-    }
-    if (count == 0) {
-        if (file->kind() == OpenFileKind::Console) {
-            return SYSCALL_ERR_WOULD_BLOCK;
-        }
-
-        return 0;
     }
 
     if (user_copy_to(
@@ -130,18 +146,18 @@ long syscall_write_fd(
         requested_fd >= static_cast<long>(FileDescriptorTable::kCapacity)) {
         return -1;
     }
-    OpenFile* file = process.find_open_file(requested_fd);
-    if (file == nullptr ||
-        file->kind() != OpenFileKind::Console ||
-        !console::console_user_io_enabled() ||
-        !file->can_write()) {
+    OpenFile* file = process.find_open_file(static_cast<int>(requested_fd));
+    if (file == nullptr || !file->can_write()) {
+        return -1;
+    }
+    if (file->kind() == OpenFileKind::Console && !console::console_user_io_enabled()) {
         return -1;
     }
 
     unsigned char buffer[SYSCALL_WRITE_MAX]{};
 
     if (user_copy_from(
-        root, buffer, source_address, length) != SV39_OK) {
+            root, buffer, source_address, static_cast<size_t>(length)) != SV39_OK) {
         return -1;
     }
 

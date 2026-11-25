@@ -1,8 +1,7 @@
 #include "task/timer.h"
 #include "arch/riscv/sbi.h"
 
-#define TIMER_PREQ 10000000UL
-#define TIMER_INTERVAL TIMER_PREQ
+#define TIMER_INTERVAL TINYOS_TIMEBASE_HZ
 
 #define SIE_STIE (1UL << 5)
 #define SSTATUS_SIE (1UL << 1)

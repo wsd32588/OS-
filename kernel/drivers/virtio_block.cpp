@@ -1,5 +1,7 @@
 #include "drivers/virtio_block.hpp"
 
+#include "task/timer.h"
+
 /*
 // =============== 简要说明 ================
 // 查 0x74726976（"virt" 小端序）
@@ -114,6 +116,10 @@ alignas(2) static AvailableRing g_available{}; // heads[] 的下标是驱动的�
 alignas(4) static UsedRing g_used{}; // elements[] 的下标是 QEMU 的完成槽号。
 
 namespace tinyos::drivers {
+
+bool virtio_block_writable() noexcept {
+    return g_ready && !g_read_only;
+}
 
 static std::uint32_t mmio_read32(
     std::uintptr_t base, std::uintptr_t offset
@@ -306,6 +312,7 @@ constexpr std::uint16_t VIRTQ_DESC_F_NEXT   = 1;
 constexpr std::uint16_t VIRTQ_DESC_F_WRITE  = 2;
 constexpr std::uintptr_t QueueNotify        = 0x050;
 constexpr std::size_t kSectorSize = 512;
+constexpr std::uint64_t kRequestTimeoutTicks = TINYOS_TIMEBASE_HZ; // 1 秒。
 
 enum class BlockRequestType : std::uint32_t {
     In = 0,
@@ -314,7 +321,7 @@ enum class BlockRequestType : std::uint32_t {
 
 static unsigned char g_dma_buffer[kSectorSize]{};
 
-// 前置条件：入口已校验参数，当前使用内核根页表，队列没有其他在途请求。
+// 前置条件：入口已校验参数，S 态可访问 MMIO 和 DMA 内存的恒等映射，队列没有其他在途请求。
 static int submit_block_request(std::uint64_t sector, BlockRequestType type) noexcept {
     // 驱动持有这三块静态 DMA 内存。即使轮询超时并返回，QEMU 仍可能访问它们。
     static VirtioBlkReqHeader req{};
@@ -359,6 +366,7 @@ static int submit_block_request(std::uint64_t sector, BlockRequestType type) noe
     // 驱动保证新 index 先于 MMIO 通知可见，然后通知 QEMU 检查队列 0。
     asm volatile("fence iorw, iorw" ::: "memory");
 
+    const std::uint64_t wait_start = timer_read_time();
     mmio_write32(g_mmio_base, QueueNotify, 0);
 
     // last_used_index 是驱动的消费计数，指向下一条待读的完成项。
@@ -366,11 +374,9 @@ static int submit_block_request(std::uint64_t sector, BlockRequestType type) noe
     static std::uint16_t last_used_index = 0;
     const volatile std::uint16_t& device_index = g_used.index;
 
-    // 驱动有限次轮询 QEMU 的完成计数。两边计数相等时，QEMU 尚未发布新的完成项。
-    for (unsigned attempt = 0; attempt < 100'000; ++attempt) {
-        if (device_index != last_used_index) {
-            break;
-        }
+    // 两个计数相等时继续等待。time 可在调度器启动前读取，无需定时器中断。
+    while (device_index == last_used_index &&
+           timer_read_time() - wait_start < kRequestTimeoutTicks) {
     }
 
     // 此时驱动只等一条请求，QEMU 的 16 位完成计数应恰好加一，溢出时回到零。

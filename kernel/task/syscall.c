@@ -262,41 +262,6 @@ struct trap_frame* syscall_handle(
             length);
         break;
     }
-    case SYSCALL_OPEN: {
-         frame->a0 = (uint64_t)sched_open_file(
-            frame,
-            (uintptr_t)frame->a0,
-            (uint64_t)frame->a1);
-        break;
-    }
-
-    case SYSCALL_READ: {
-        frame->a0 = (uint64_t)sched_read_file(
-            frame,
-            (long)frame->a0,
-            (uintptr_t)frame->a1,
-            (uint64_t)frame->a2);
-        break;
-    }
-
-    case SYSCALL_CLOSE: {
-        frame->a0 = (uint64_t)sched_close_file(
-            frame,
-            (long)frame->a0);
-        break;
-    }
-    case SYSCALL_WRITE_FD: {
-        uint64_t fd = frame->a0;
-        uintptr_t source_address = frame->a1;
-        uint64_t length = frame->a2;
-
-        frame->a0 = sched_write_file(
-            frame,
-            fd,
-            source_address,
-            length);
-        break;
-    }
     case SYSCALL_EXEC_PATH: {
         uintptr_t path_address = frame->a0;
         uint64_t path_length = frame->a1;
@@ -323,16 +288,8 @@ struct trap_frame* syscall_handle(
         }
         break;
     }
-    case SYSCALL_DUP2: {
-        const long source_fd = (long)frame->a0;
-        const long target_fd = (long)frame->a1;
-
-        frame->a0 = (uint64_t)sched_duplicate_file(
-            frame, source_fd, target_fd);
-        break;
-    }
     default:
-        frame->a0 = (uint64_t)-1;
+        frame->a0 = (uint64_t)sched_file_syscall(frame);
         break;
     }
 
