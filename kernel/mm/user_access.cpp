@@ -139,7 +139,7 @@ int user_copy_from(
 
 int user_copy_to(
     const Sv39PageTable *root,
-    uintptr_t destinatiom_address,
+    uintptr_t destination_address,
     const void *source,
     size_t length
 ) {
@@ -154,7 +154,7 @@ int user_copy_to(
 
     return tinyos::copy_writable_user(
         *root,
-        VirtAddr(destinatiom_address),
+        VirtAddr(destination_address),
         std::span<const unsigned char>(
             static_cast<const unsigned char*>(source),
             length

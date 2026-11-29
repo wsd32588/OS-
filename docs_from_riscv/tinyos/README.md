@@ -3,6 +3,10 @@
 更新：2026-11-26。这里的编号只用于 TinyOS 改造线，独立于 [rCore 学习批次](../../experiments/rcore-learning/README.md)。
 
 > 快速导航：[TinyOS 架构与函数索引](TINYOS_ARCHITECTURE.md)
+>
+> 文件系统入门：[FILESYSTEM_PRIMER.md](FILESYSTEM_PRIMER.md)
+>
+> 第七章管道入门 [PIPE_PRIMER.md](PIPE_PRIMER.md)
 
 每个完整批次只使用一份文档，在其中持续维护任务、接口、修改记录、验证和问答。总路线见 [TINYOS_EVOLUTION.md](../TINYOS_EVOLUTION.md)。
 
@@ -61,13 +65,16 @@
 | [BATCH49](BATCH49_USER_DISK_WRITE.md) | 2026-11-25 | 从用户态创建并首次写入磁盘文件，固定 P0 通过，三题已归档 |
 | [BATCH50](BATCH50_CROSS_SECTOR_FILE_READ.md) | 2026-11-25 | 跨扇区读取普通文件，固定 P0 通过，三题已归档 |
 | [BATCH51](BATCH51_EXEC_DISK_ELF.md) | 2026-11-25—26 | 从磁盘执行用户 ELF，固定 P0 通过 |
-| [BATCH52](BATCH52_LIST_DISK_ROOT.md) | 2026-11-26 | `ls /disk` 枚举磁盘根目录，选做 |
+| [BATCH52](BATCH52_LIST_DISK_ROOT.md) | 2026-11-26—28 | `ls /disk` 枚举磁盘根目录，固定 P0 通过，三题已归档 |
+| [BATCH53](BATCH53_PIPE_BUFFER.md) | 2026-11-28 | 管道缓冲区与两端状态，任务已交付 |
 
-最近完整归档 **BATCH50**。跨扇区读取、宿主与 QEMU 验收和三题集中澄清均已完成。
+最近完整归档 **BATCH52**。磁盘根目录枚举、宿主与 QEMU 验收和三题集中澄清均已完成。
 
 ## 当前批次与近期归档
 
-[BATCH52 用 `ls /disk` 列出磁盘根目录](BATCH52_LIST_DISK_ROOT.md) 留作存储扩展，任务与验收镜像已备好。沿用现有目录项，逐条交付文件名。
+[BATCH53 管道缓冲区与两端状态](BATCH53_PIPE_BUFFER.md) 已交付任务。复用控制台队列，先从宿主验证流读写与 EOF。
+
+[BATCH52 用 `ls /disk` 列出磁盘根目录](BATCH52_LIST_DISK_ROOT.md) 已通过固定 P0。正式 shell 沿用现有目录项，逐条显示文件名。
 
 [BATCH51 从磁盘执行用户 ELF](BATCH51_EXEC_DISK_ELF.md) 已通过固定 P0。正式 shell 执行 `/disk/app`，保留输入重定向，拒绝截断 ELF 后继续接受命令。
 

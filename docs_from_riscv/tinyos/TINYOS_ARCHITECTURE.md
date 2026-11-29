@@ -10,6 +10,8 @@
 
 > 本文不替代批次验收文档。
 > 设计细节、固定 P0、故障注入和验收证据以各 `BATCH*.md` 为准；接口冲突时以源码和对应批次文档为准。
+>
+> 下一版进程、线程与资源关系见 [对象模型与迁移路线](OBJECT_MODEL_MIGRATION.md)。
 
 ---
 
@@ -670,6 +672,7 @@ C ABI 不变
 - [TinyOS 改造路线](../TINYOS_EVOLUTION.md)
 - [代码审查 TODO](../../CODE_REVIEW_TODO.md)
 - [VirtIO 1.2 中文索引](VIRTIO_1_2_CN_INDEX.md)
+- [文件系统入门](FILESYSTEM_PRIMER.md)
 - [rCore 章节总结](../rcore/README.md)
 - [QEMU 测试与回归说明](../../test/README.md)
 

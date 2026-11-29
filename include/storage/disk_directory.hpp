@@ -40,4 +40,9 @@ int create_empty_root_file(
     std::span<const char> name,
     std::uint32_t& out_inode_id
 ) noexcept;
+
+int read_root_directory_entry(
+    BlockCache& cache, const SuperblockLayout& layout,
+    std::uint64_t index, std::span<char> out_name
+) noexcept;
 }

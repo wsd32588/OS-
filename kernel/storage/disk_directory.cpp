@@ -358,4 +358,78 @@ int create_empty_root_file(
     out_inode_id = new_inode_id;
     return 0;
 }
+
+int read_root_directory_entry(
+    BlockCache &cache, const SuperblockLayout &layout,
+    std::uint64_t index, std::span<char> out_name
+) noexcept {
+    if (out_name.size() < 28) {
+        return -1;
+    }
+
+    DiskInodeLocation location{};
+    if (locate_disk_inode(layout, 0, location) != 0) {
+        return -1;
+    }
+
+    unsigned char buffer[BlockCache::kSectorSize]{};
+    if (cache.read(location.sector, buffer) != 0) {
+        return -1;
+    }
+
+    const auto root_record = std::span<const unsigned char>{buffer}.subspan(
+        location.byte_offset, kDiskInodeRecordSize);
+
+    DiskInode root{};
+    if (decode_disk_directory_inode(root_record, layout.data, root) != 0) {
+        return -1;
+    }
+
+    if (index >= root.size_bytes / kDiskDirectoryEntrySize) {
+        return 0;  // 目录末尾
+    }
+
+    if (cache.read(root.data_sector, buffer) != 0) {
+        return -1;
+    }
+
+    const auto entry = std::span<const unsigned char>{buffer}.subspan(
+        static_cast<std::size_t>(index) * kDiskDirectoryEntrySize,
+        kDiskDirectoryEntrySize);
+    const auto name_field = entry.first(kNameFieldSize);
+    
+    for (size_t i = 0; i < kNameFieldSize; ++i) {
+        const unsigned char byte = name_field[i];
+        if(byte == '\0') {
+            if (!is_valid_name(std::span<const unsigned char>{name_field}.subspan(0, i))) {
+                return -1;
+            }
+
+            for (size_t j = i; j < kNameFieldSize; ++j) {
+                if (name_field[j] != 0) {
+                    return -1;
+                }
+            }
+
+            const auto target_inode_id = [entry]() -> std::uint32_t {
+                return static_cast<std::uint32_t>(entry[kNameFieldSize]) |
+                    (static_cast<std::uint32_t>(entry[kNameFieldSize + 1]) << 8) |
+                    (static_cast<std::uint32_t>(entry[kNameFieldSize + 2]) << 16) |
+                    (static_cast<std::uint32_t>(entry[kNameFieldSize + 3]) << 24);
+             }();
+
+            DiskInodeLocation target_location{};
+            if (target_inode_id == 0 ||
+                locate_disk_inode(layout, target_inode_id, target_location) != 0) {
+                return -1;
+            }
+
+            for (size_t count = 0; count < kNameFieldSize; ++count) {
+                out_name[count] = static_cast<char>(name_field[count]);
+            }
+            return 1;
+        }
+    }
+    return -1;
+}
 }

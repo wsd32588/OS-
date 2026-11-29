@@ -135,4 +135,11 @@ user_open_flags:
     li a7, SYSCALL_OPEN_FLAGS
     ecall
     ret
+
+.global user_read_disk_dir
+user_read_disk_dir:
+    li a7, SYSCALL_READ_DISK_DIR
+    ecall
+    ret
+
 .section .note.GNU-stack, "", @progbits

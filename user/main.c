@@ -1,5 +1,6 @@
 #include "user_api.h"
 
+#include "lib/string.h"
 #include <stdbool.h>
 
 /*
@@ -20,8 +21,6 @@
 
 static const char goodbye[] = "[shell] bye\n";
 static const char error_message[] = "[console] I/O failed\n";
-
-
 
 /* 把以 NUL 结尾的固定消息写到 fd。
  * 长度受 SYSCALL_WRITE_MAX 限制；返回 0 表示整段写成功，-1 表示长度非法或短写。 */
@@ -213,6 +212,36 @@ int main(unsigned long argument) {
                 goto io_error;
             }
             return 0;
+        }
+
+        if (string_equal(command_argv[0], "ls")) {
+            if (command_argc != 2 || target_path != NULL ||
+                !string_equal(command_argv[1], "/disk")) {
+                if (write_line(TINYOS_STDERR_FILENO, "[shell] usage: ls /disk\n") != 0) {
+                    goto io_error;
+                }
+                continue;
+            }
+
+            char name[SYSCALL_DISK_DIR_NAME_BYTES];
+            for (uint64_t index = 0; ; ++index) {
+                const long result = user_read_disk_dir(index, name);
+                if (result == 0) {
+                    break;
+                }
+                if (result != 1) {
+                    if (write_line(TINYOS_STDERR_FILENO, "[shell] readdir failed\n") != 0) {
+                        goto io_error;
+                    }
+                    break;
+                }
+
+                if (write_line(TINYOS_STDOUT_FILENO, name) != 0 ||
+                    write_line(TINYOS_STDOUT_FILENO, "\n") != 0) {
+                    goto io_error;
+                }
+            }
+            continue;
         }
 
         // 子进程执行解析后的命令，父进程等待对应子任务。

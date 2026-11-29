@@ -18,7 +18,6 @@ get_filename_component(TINYOS_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLU
 add_library(tinyos_test_kernel STATIC
     "${TINYOS_SOURCE_DIR}/kernel/console/console_device.cpp"
     "${TINYOS_SOURCE_DIR}/kernel/console/console_service.cpp"
-    "${TINYOS_SOURCE_DIR}/kernel/console/input_queue.cpp"
     "${TINYOS_SOURCE_DIR}/kernel/debug/console.cpp"
     "${TINYOS_SOURCE_DIR}/kernel/debug/file_view.cpp"
     "${TINYOS_SOURCE_DIR}/kernel/fs/builtin_fs.cpp"
@@ -58,6 +57,13 @@ file(GLOB TINYOS_TEST_SOURCES CONFIGURE_DEPENDS LIST_DIRECTORIES false
 )
 add_executable(tinyos_tests ${TINYOS_TEST_SOURCES})
 add_executable(tinyos_console_fd_tests console_fd/main.cpp host_support.cpp)
+add_executable(tinyos_matvec_tests test_matvec.c "${TINYOS_SOURCE_DIR}/user/matvec.c")
+set_target_properties(tinyos_matvec_tests PROPERTIES
+    C_STANDARD 11
+    C_STANDARD_REQUIRED YES
+    C_EXTENSIONS NO
+)
+target_include_directories(tinyos_matvec_tests PRIVATE "${TINYOS_SOURCE_DIR}/user")
 set_target_properties(tinyos_tests PROPERTIES
     CXX_STANDARD 20
     CXX_STANDARD_REQUIRED YES
@@ -69,7 +75,7 @@ set_target_properties(tinyos_console_fd_tests PROPERTIES
     CXX_EXTENSIONS NO
 )
 
-foreach(target IN ITEMS tinyos_test_kernel tinyos_tests tinyos_console_fd_tests)
+foreach(target IN ITEMS tinyos_test_kernel tinyos_tests tinyos_console_fd_tests tinyos_matvec_tests)
     # Ordinary -I would shadow the system <sched.h> required by the C++ library.
     target_compile_options(${target} PRIVATE
         -Wall -Wextra -Wpedantic
@@ -98,3 +104,4 @@ set_tests_properties(tinyos_host_tests PROPERTIES TIMEOUT 60)
 add_test(NAME tinyos_console_fd_kdbg COMMAND tinyos_console_fd_tests kdbg)
 add_test(NAME tinyos_console_fd_user COMMAND tinyos_console_fd_tests user)
 set_tests_properties(tinyos_console_fd_kdbg tinyos_console_fd_user PROPERTIES TIMEOUT 60)
+add_test(NAME tinyos_matvec_tests COMMAND tinyos_matvec_tests)

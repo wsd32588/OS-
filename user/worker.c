@@ -1,16 +1,9 @@
 #include "user_api.h"
 #include "matmul_demo.h"
+#include "lib/string.h"
 
 static char message[] = "Hello from TinyOS worker.\n";
 static char msg[] = "[worker] arg: ";
-
-static int string_equal(const char* left, const char* right) {
-    while (*left != '\0' && *left == *right) {
-        ++left;
-        ++right;
-    }
-    return *left == '\0' && *right == '\0';
-}
 
 int main(unsigned long argument, size_t argc, const char* const* argv) {
     (void)argument;

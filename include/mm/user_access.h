@@ -18,7 +18,7 @@ int user_copy_from(
 
 int user_copy_to(
     const Sv39PageTable* root,
-    uintptr_t destinatiom_address,
+    uintptr_t destination_address,
     const void* source,
     size_t length
 );

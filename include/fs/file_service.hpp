@@ -33,6 +33,11 @@ long read_disk_file(
     std::span<const char> path,
     std::span<unsigned char> destination
 ) noexcept;
+
+long read_disk_root_entry(
+    std::uint64_t index,
+    std::span<char> out_name
+) noexcept;
 }
 
 #endif

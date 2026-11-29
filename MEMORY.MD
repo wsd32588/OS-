@@ -1,10 +1,34 @@
 # TinyOS 项目记忆
 
-最后更新：2026-11-26
+最后更新：2026-11-29
 
 ## 项目推进安排（2026-11-25）
 
 当前先回 TinyOS 主线，固定的周二安排已取消。需要做其他项目时可以随时开始，多个项目可以并行推进。
+
+## 对象模型设计更新（2026-11-29）
+
+共享设计讨论的后半段确定 `Bind` 是局部访问关系，全局 `BindFlash` 从目标移除。进程与线程分别管理各自状态，资源由所属模块执行和回收。先用现有同步 FD 读核对权限、借用和提交，保留当前 ABI 和资源所有者。现有 `OpenFilePool` 引用计数继续生效，固定容量关系集合与异步事件按实际场景分阶段验证。B53 缓冲区继续原有 P0。 [对象模型与迁移路线](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md)
+
+## x86 BIOS 启动到 C 的独立实验（2026-11-29）
+
+`experiments/x86-boot/` 用 512 字节镜像演示 SeaBIOS → 16 位实模式 → 32 位保护模式 → freestanding C。GNU ld 入口和 BIOS 加载地址均为 `0x7c00`。本机用缓存的 x86 QEMU 10.2.1 成功输出 `x86: reached C`，镜像有 `55 aa` 签名，运行前后字节一致。`make -C experiments/x86-boot run QEMU="$PWD/.cache/x86-boot-qemu/run"` 可重放。输出见 `.cache/x86-boot-qemu/boot.stdout.log`。B53 仍是主线当前批次。 [实验说明](experiments/x86-boot/README.md)
+
+## B53 管道缓冲区任务已交付（2026-11-28）
+
+第七章从 256 字节的内存管道开始。沿用控制台环形队列，提到公共 `ByteQueue`，`PipeBuffer` 增加端点状态并区分 `-2`、EOF 与读端关闭。先在宿主验收顺序、消费、短写、回绕和关闭，后续接一对 FD，再接 shell `|`。[B53 任务](docs_from_riscv/tinyos/BATCH53_PIPE_BUFFER.md)
+
+2026-11-29 补第七章导读，沿用作者提出的 `ByteQueue<Capacity>` 头文件模板，控制台和管道各使用 256 字节的实例。基线用 B52 QEMU 内核实测 `/bin/worker --stdin < /etc/about`，输出 `TinyOS builtin fs` 后返回提示符。证据见 `.cache/pipe-primer-baseline.hbpa_mpj/serial.bin`。B53 仍在实现，后续 FD 与 `|` 为规划。 [第七章导读](docs_from_riscv/tinyos/PIPE_PRIMER.md)
+
+`ByteQueue<Capacity>` 实现已归入头文件，内核和宿主测试通过包含头文件实例化，构建清单移除独立队列源文件。修正前内核链接缺少 `ByteQueue<256>` 实例，修正后 `make -j4`、4 项 CTest、`make test-process` 通过，并用 `ByteQueue<3>` 验证了独立实例化和回绕。进程回归见 `.cache/process-regression/20261129-012200-3/results.json`。下一步是 B53 的 `PipeBuffer`。
+
+`PipeBuffer` 首轮检查已记录。内核编译、4 项既有 CTest、27 项 QEMU 进程回归通过。定向宿主探针通过 11/29 项，复现写入计数、空队列、提交时检查错误端点三处问题。宿主 CMake 尚未纳入 `pipe_buffer.cpp`。待修正后重跑已有探针，结果见 `.cache/batch53-review.UXUAtInY/host_probe.log`。 [B53 首轮检查](docs_from_riscv/tinyos/BATCH53_PIPE_BUFFER.md#4-首轮检查2026-11-29)
+
+## MathLab 矩阵乘向量用户程序（2026-11-28）
+
+将 MathLab 的行优先矩阵乘向量和标量对照测试迁入 TinyOS。`make user` 生成独立 ELF，`make matvec-disk` 生成 `user/build/matvec.raw`。以 `CONSOLE_MODE=user DISK_FS=1 QEMU_DISK_IMAGE=user/build/matvec.raw` 运行 `make qemu`，在 shell 执行 `/disk/matvec` 可得到两行 `9` 和 `21`。用户程序用 16 位整数输入、64 位累加，和原矩阵演示共用十进制格式化。
+
+4 项 CTest 通过。QEMU 实读独立 ELF 的完整扇区并执行，旧 `/bin/worker --matmul` 输出精确匹配，镜像逐字节一致。本轮内核与宿主全量回归在隔离副本使用了已提交的目录实现，因为工作区正在修改 B52。证据见 `.cache/matvec-qemu.5N0rdkJT/results.json` 和 `.cache/matvec-host.4MfPao5y/host-head-b52.log`。
 
 ## NetControlLab 单链路宿主验收已准备（2026-11-24）
 
@@ -25,6 +49,12 @@
 ## B52 磁盘根目录枚举留作选做（2026-11-26）
 
 `ls /disk` 的方案和验收镜像已备好，留作存储扩展。B51 已通过第六章主线的磁盘 ELF 验收，三题可稍后回顾。第七章方向为管道，复用现有 FD 与 `dup2`。[B52 任务](docs_from_riscv/tinyos/BATCH52_LIST_DISK_ROOT.md)
+
+2026-11-28，B52 固定 P0 通过。23 号由现有文件系统分发，索引保持 64 位。`ls /disk` 正式 QEMU 依次交付四个名字，EOF 只读 inode 表，镜像逐字节一致。无盘报错后内置 worker 仍可运行。用户字符串库按需静态链接，`make -B -j4`、4 项 CTest、27 项进程回归均通过。[B52 验收](docs_from_riscv/tinyos/BATCH52_LIST_DISK_ROOT.md#3-固定-p0-与验收镜像)
+
+B52 三题已归档。下标 2 对应扇区 7 的 `[64,96)`，得到 `app → 19`。下标 4 由扇区 2 的根 inode 判为末尾。`ls /disk` 检查目录项，直接执行 `/disk/bad` 才读取 inode 20 与文件数据，截断 ELF 在段范围检查失败。[B52 三题](docs_from_riscv/tinyos/BATCH52_LIST_DISK_ROOT.md#5-三题原答与集中澄清2026-11-28)
+
+作者反馈 inode、目录项、WSL 镜像和 TinyOS 路径之间缺少实物对照，自动验收也应给出实际命令。后续先用一个具体对象说明它存在哪、在哪个终端输入、会看到什么，再进入代码和理解题。B52 补了 `hello` 的盘上布局和手动启动方法，QEMU 复验了 `ls /disk` 与内置 worker 重定向读取的 13 字节。[B52 文件位置与命令](docs_from_riscv/tinyos/BATCH52_LIST_DISK_ROOT.md#0-diskhello-实际存在哪里)
 
 ## B51 从磁盘执行用户 ELF 已通过固定 P0（2026-11-26）
 

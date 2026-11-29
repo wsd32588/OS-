@@ -1,4 +1,4 @@
-#include <stddef.h>
+#include "lib/string.h"
 
 void* memcpy(void* destination, const void* source, size_t length) {
     unsigned char* output = destination;
@@ -18,12 +18,20 @@ void* memset(void* destination, int value, size_t length) {
     return destination;
 }
 
-int strlen(const char* ch_) {
-    int result = 0;
+size_t strlen(const char* ch_) {
+    size_t result = 0;
 
-    while (ch_ != NULL) {
+    while (*ch_ != '\0') {
         ++result;
         ch_++;
     }
     return result;
+}
+
+int string_equal(const char* left, const char* right) {
+    while (*left != '\0' && *left == *right) {
+        ++left;
+        ++right;
+    }
+    return *left == '\0' && *right == '\0';
 }

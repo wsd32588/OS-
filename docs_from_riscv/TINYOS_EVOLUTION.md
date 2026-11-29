@@ -10,7 +10,7 @@
 
 第六章验收后已收拢 `mm`、`task`、`fs` 的共用逻辑。进程通过 `UserAddressSpace::empty()` 检查地址空间资源，FD 系统调用共用调度入口，磁盘 `open` 和 `exec` 使用同一套文件定位。宿主、进程和 B49 至 B51 回归通过。[收尾记录](../MEMORY.MD#第六章收尾整理2026-11-26)
 
-[BATCH52 用 `ls /disk` 列出磁盘根目录](tinyos/BATCH52_LIST_DISK_ROOT.md) 留作存储选做，任务与验收镜像已备好。
+[BATCH52 用 `ls /disk` 列出磁盘根目录](tinyos/BATCH52_LIST_DISK_ROOT.md) 的存储扩展已通过固定 P0，三题已归档。
 
 [BATCH51 从磁盘执行用户 ELF](tinyos/BATCH51_EXEC_DISK_ELF.md) 已通过固定 P0，TinyOS 的第六章存储主线收尾。19、20 号沿用原路径 exec，复用跨扇区读取与已有 ELF 装载器。
 
@@ -231,7 +231,9 @@ TinyOS 已能从内置文件系统和只读磁盘向用户态交付普通文件�
 
 ### rCore 第 7 章进程间通信与 I/O 重定向
 
-TinyOS 已有标准 FD、命令行参数、`dup2` 和 `<` 输入重定向。主线接下来推进管道，用一个进程的输出作为另一个进程的输入。[rCore 管道](https://rcore-os.cn/rCore-Tutorial-Book-v3/chapter7/2pipe.html)
+TinyOS 已有标准 FD、命令行参数、`dup2` 和 `<` 输入重定向。[BATCH53 管道缓冲区与两端状态](tinyos/BATCH53_PIPE_BUFFER.md) 先验证内存字节流，再接两端 FD 和 shell `|`。 [TinyOS 第七章导读](tinyos/PIPE_PRIMER.md) · [rCore 管道](https://rcore-os.cn/rCore-Tutorial-Book-v3/chapter7/2pipe.html)
+
+2026-11-29，作者调整下一版对象模型，采用局部 `Bind`，明确进程、执行实体、资源的职责，按具体验证路径渐进迁移。首个样本是现有的同步 FD 读。 [对象模型与迁移路线](tinyos/OBJECT_MODEL_MIGRATION.md)
 
 ### 前期进程与文件接口记录
 

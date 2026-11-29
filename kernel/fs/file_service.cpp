@@ -236,4 +236,17 @@ long read_disk_file(
     }
     return static_cast<long>(total);
 }
+
+long read_disk_root_entry(
+    std::uint64_t index, std::span<char> out_name
+) noexcept {
+    if (out_name.size() < 28 ||
+        !file_service_ready() ||
+        g_disk_cache == nullptr ||
+        g_disk_layout == nullptr) {
+        return -1;
+    }
+
+    return storage::read_root_directory_entry(*g_disk_cache, *g_disk_layout, index, out_name);
+}
 }

@@ -1,7 +1,9 @@
 #include "matmul_demo.h"
-#include "user_api.h"
 
 #include <stdint.h>
+
+#include "format_decimal.h"
+#include "user_api.h"
 
 #define MAT_N 4
 
@@ -48,29 +50,6 @@ static void matmul_i32(
     }
 }
 
-static size_t append_i32(char* buffer, size_t pos, int32_t value) {
-    if (value < 0) {
-        buffer[pos++] = '-';
-    }
-
-    uint32_t magnitude = value < 0
-        ? (uint32_t)(-(int64_t)value)
-        : (uint32_t)value;
-
-    char digits[10];
-    size_t count = 0;
-    do {
-        digits[count++] = (char)('0' + magnitude % 10U);
-        magnitude /= 10U;
-    } while (magnitude != 0U);
-
-    while (count != 0U) {
-        buffer[pos++] = digits[--count];
-    }
-
-    return pos;
-}
-
 static int write_text(const char* text) {
     size_t length = 0;
     while (text[length] != '\0') {
@@ -88,7 +67,7 @@ static int write_matrix(const int32_t* matrix, size_t n) {
     for (size_t i = 0; i < n; ++i) {
         size_t pos = 0;
         for (size_t j = 0; j < n; ++j) {
-            pos = append_i32(line, pos, matrix[i * n + j]);
+            pos = user_append_decimal(line, pos, matrix[i * n + j]);
             line[pos++] = ' ';
         }
         line[pos++] = '\n';
