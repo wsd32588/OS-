@@ -55,17 +55,15 @@ void FileDescriptorTable::close_all(
     }
 }
 
-OpenFile* FileDescriptorTable::get(
-    int fd
-) noexcept {
-    if (fd < 0 || fd >= static_cast<int>(kCapacity)) {
+OpenFile* FileDescriptorTable::get(long fd) noexcept {
+    if (fd < 0 || fd >= static_cast<long>(kCapacity)) {
         return nullptr;
     }
     return entries_[fd];
 }
 
-const OpenFile* FileDescriptorTable::get(int fd) const noexcept {
-    if (fd < 0 || fd >= static_cast<int>(kCapacity)) {
+const OpenFile* FileDescriptorTable::get(long fd) const noexcept {
+    if (fd < 0 || fd >= static_cast<long>(kCapacity)) {
         return nullptr;
     }
     return entries_[fd];
@@ -225,6 +223,32 @@ int FileDescriptorTable::open_disk(
 
     entries_[fd] = opened;
     return fd;
+}
+
+int FileDescriptorTable::open_pipe(
+    OpenFilePool& pool,
+    int (&out_fd)[2]
+) noexcept {
+    int free_fds[2]{};
+    std::size_t count = 0;
+
+    for (std::size_t i = 0; i < kCapacity && count < 2; ++i) {
+        if (entries_[i] == nullptr) {
+            free_fds[count++] = static_cast<int>(i);
+        }
+    }
+
+    if (count != 2) {
+        return -1;
+    }
+
+    if (!pool.acquire_pipe(entries_[free_fds[0]], entries_[free_fds[1]])) {
+        return -1;
+    }
+
+    out_fd[0] = free_fds[0];  // 读端
+    out_fd[1] = free_fds[1];  // 写端
+    return 0;
 }
 
 }

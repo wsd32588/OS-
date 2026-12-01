@@ -66,13 +66,16 @@
 | [BATCH50](BATCH50_CROSS_SECTOR_FILE_READ.md) | 2026-11-25 | 跨扇区读取普通文件，固定 P0 通过，三题已归档 |
 | [BATCH51](BATCH51_EXEC_DISK_ELF.md) | 2026-11-25—26 | 从磁盘执行用户 ELF，固定 P0 通过 |
 | [BATCH52](BATCH52_LIST_DISK_ROOT.md) | 2026-11-26—28 | `ls /disk` 枚举磁盘根目录，固定 P0 通过，三题已归档 |
-| [BATCH53](BATCH53_PIPE_BUFFER.md) | 2026-11-28 | 管道缓冲区与两端状态，任务已交付 |
+| [BATCH53](BATCH53_PIPE_BUFFER.md) | 2026-11-28—29 | 管道缓冲区与两端状态，固定 P0 通过，三题已归档 |
+| [BATCH54](BATCH54_PIPE_FDS.md) | 2026-11-29—30 | 创建一对管道 FD，固定 P0 通过，三题已归档 |
 
-最近完整归档 **BATCH52**。磁盘根目录枚举、宿主与 QEMU 验收和三题集中澄清均已完成。
+最近完整归档 **BATCH54**。管道 FD 固定 P0 和三题集中澄清均已完成。
 
 ## 当前批次与近期归档
 
-[BATCH53 管道缓冲区与两端状态](BATCH53_PIPE_BUFFER.md) 已交付任务。复用控制台队列，先从宿主验证流读写与 EOF。
+[BATCH54 给管道接上一对 FD](BATCH54_PIPE_FDS.md#固定-p0-通过2026-11-30) 已通过固定 P0。QEMU 验证了 `user_pipe()`、父子进程继承、最后写端关闭后的 EOF，以及结果写回失败回收两端。三题已归档，后续接 shell 的单个 `|`。
+
+[BATCH53 管道缓冲区与两端状态](BATCH53_PIPE_BUFFER.md#固定-p0-通过2026-11-29) 已通过固定 P0。宿主验证了流读写、短写、回绕、关闭和 EOF，三题原答与澄清已归档。
 
 [BATCH52 用 `ls /disk` 列出磁盘根目录](BATCH52_LIST_DISK_ROOT.md) 已通过固定 P0。正式 shell 沿用现有目录项，逐条显示文件名。
 

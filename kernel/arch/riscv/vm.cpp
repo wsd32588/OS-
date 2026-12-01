@@ -1,6 +1,6 @@
-#include "mm/vm.h"
+#include "arch/riscv/vm.h"
 
-#include "mm/page_table_entry.hpp"
+#include "arch/riscv/page_table_entry.hpp"
 #include "mm/pmm.h"
 
 #include <stddef.h>

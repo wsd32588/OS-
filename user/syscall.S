@@ -142,4 +142,10 @@ user_read_disk_dir:
     ecall
     ret
 
+.global user_pipe
+user_pipe:
+    li a7, SYSCALL_PIPE
+    ecall
+    ret
+
 .section .note.GNU-stack, "", @progbits

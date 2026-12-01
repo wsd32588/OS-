@@ -5,6 +5,7 @@
 #include <span>
 
 #include "lib/byte_queue.hpp"
+#include "lib/resource_slots.hpp"
 
 namespace tinyos::fs {
 
@@ -23,6 +24,16 @@ private:
     bool read_open_{true};
     bool write_open_{true};
 };
+
+struct PipeSlot {
+    PipeBuffer buffer{};
+    unsigned live_ends{};
+};
+
+struct PipeTag;
+
+template <std::size_t Capacity>
+using PipeResSlot = ResourceSlots<PipeSlot, PipeTag, Capacity>;
 
 }
 #endif

@@ -28,6 +28,7 @@ $(error CONSOLE_MODE must be kdbg or user)
 endif
 
 KERNEL_CONFIG_HEADER = build/kernel_config.h
+KERNEL_LINKER_SCRIPT = kernel/arch/riscv/linker.ld
 ifneq ($(KERNEL_TRACE),0)
 ifneq ($(KERNEL_TRACE),1)
 $(error KERNEL_TRACE must be 0 or 1)
@@ -104,7 +105,7 @@ USER_CFLAGS = $(ARCH_FLAGS) -std=c11 -Wall -Wextra $(OPTIMIZATION) -g \
     -msmall-data-limit=0 -Iinclude -Iuser
 
 OBJS = \
-    kernel/boot/entry.o \
+    kernel/arch/riscv/entry.o \
     kernel/boot/main.o \
     kernel/boot/private/kernel_vm.o \
     kernel/boot/private/demo_tasks.o \
@@ -118,7 +119,7 @@ OBJS = \
 	kernel/mm/user_loader.o \
     kernel/arch/riscv/trap_entry.o \
     kernel/arch/riscv/task_context.o \
-    kernel/task/trap.o \
+    kernel/arch/riscv/trap.o \
     kernel/arch/riscv/sbi.o \
     kernel/arch/riscv/panic.o \
 	kernel/fs/builtin_fs.o \
@@ -133,21 +134,22 @@ OBJS = \
     kernel/storage/disk_file.o \
     kernel/storage/disk_inode.o \
     kernel/storage/superblock.o \
-    kernel/task/timer.o \
+    kernel/arch/riscv/timer.o \
     kernel/task/sched.o \
 	kernel/task/task.o \
 	kernel/task/task_table.o \
     kernel/task/user_task_create.o \
     kernel/task/user_task_exec.o \
     kernel/task/user_task_exit.o \
-    kernel/mm/vm.o \
+    kernel/arch/riscv/vm.o \
     kernel/arch/riscv/vm_arch.o \
 	kernel/runtime/cpp_runtime.o \
     kernel/user/user_entry.o \
-    kernel/task/syscall.o \
+    kernel/task/syscall_dispatch.o \
     kernel/mm/user_memory.o \
     kernel/mm/user_access.o \
 	kernel/mm/user_address_space.o \
+	kernel/process/bind.o \
 	kernel/process/process.o \
 	kernel/process/spawn.o \
 	kernel/process/builtin_program.o \
@@ -230,8 +232,8 @@ kernel/user/user_entry.o: $(USER_BUILD_DIR)/demo.bin
 %.o: %.S
 	$(CC) $(CFLAGS) $(DEPFLAGS) -c $< -o $@
 
-kernel.elf: $(OBJS) linker.ld
-	$(LD) -T linker.ld $(OBJS) -o $@
+kernel.elf: $(OBJS) $(KERNEL_LINKER_SCRIPT)
+	$(LD) -T $(KERNEL_LINKER_SCRIPT) $(OBJS) -o $@
 
 qemu: kernel.elf
 	@image="$(QEMU_DISK_IMAGE)"; \

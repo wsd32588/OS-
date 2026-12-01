@@ -17,7 +17,7 @@ SOURCE_DIRECTORIES = ('include', 'kernel', 'user', 'drivers', 'lib', 'freestandi
 
 
 def source_hashes():
-    paths = [ROOT / 'Makefile', ROOT / 'linker.ld']
+    paths = [ROOT / 'Makefile']
     for directory in SOURCE_DIRECTORIES:
         paths += [path for path in (ROOT / directory).rglob('*') if path.is_file() and
                   path.suffix not in ('.o', '.d', '.elf', '.bin', '.su') and
@@ -55,16 +55,15 @@ def main():
     for directory in SOURCE_DIRECTORIES:
         shutil.copytree(ROOT / directory, work / directory,
                         ignore=shutil.ignore_patterns('*.o', '*.d', '*.elf', '*.bin', '*.su', 'build'))
-    for name in ('Makefile', 'linker.ld'):
-        shutil.copyfile(ROOT / name, work / name)
+    shutil.copyfile(ROOT / 'Makefile', work / 'Makefile')
     payload = ROOT / 'test/user_stress'
     for name in ('main.c', 'task_factory.c', 'task_factory.h'):
         shutil.copyfile(payload / name, work / 'user' / name)
     replace_once(work / 'Makefile', '$(USER_BUILD_DIR)/main.o\n',
                  '$(USER_BUILD_DIR)/main.o \\\n    $(USER_BUILD_DIR)/task_factory.o\n')
-    replace_once(work / 'Makefile', '$(LD) -T linker.ld $(OBJS) -o $@',
+    replace_once(work / 'Makefile', '$(LD) -T $(KERNEL_LINKER_SCRIPT) $(OBJS) -o $@',
                  '$(LD) --wrap=pmm_alloc_page --wrap=pmm_free_page --wrap=syscall_handle '
-                 '-T linker.ld $(OBJS) -o $@')
+                 '-T $(KERNEL_LINKER_SCRIPT) $(OBJS) -o $@')
     with (work / 'Makefile').open('a') as stream:
         stream.write(f'\nUSER_CFLAGS += -DTEST_STRESS_ROUNDS={args.rounds}\n'
                      f'CXXFLAGS += -DTEST_STRESS_ROUNDS={args.rounds}\n')

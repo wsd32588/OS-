@@ -29,13 +29,13 @@ int boot_create_tasks(const Sv39PageTable* kernel_root) {
         return reject_candidate();
     }
 
-    const int task_id = task_create_user(
+    const int pid = task_create_user(
         entry, stack_top, &candidate, 0);
-    if (task_id < 0) {
+    if (pid < 0) {
         return reject_candidate();
     }
 
-    return sched_configure_user_reaper(task_id);
+    return sched_configure_user_reaper(pid);
 #else
     (void)kernel_root;
     return task_create(task_a) < 0 ? -1 : 0;

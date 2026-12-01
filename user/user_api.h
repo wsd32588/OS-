@@ -40,6 +40,7 @@ long user_exec_path_args(
     const char* const* argv, size_t argc);
 long user_dup2(long source_fd, long target_fd);
 long user_read_disk_dir(uint64_t index, char* name);
+long user_pipe(int out_fds[2]);
 #ifdef __cplusplus
 [[noreturn]] void user_exit(long status);
 #else

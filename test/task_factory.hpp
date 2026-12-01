@@ -25,16 +25,14 @@ public:
 
     TestTask create(int parent_id, unsigned long argument) {
         task* execution = nullptr;
-        const int id = table_.allocate(&execution);
+        const int id = table_.allocate(TASK_KIND_USER, &execution);
         require(id >= 0 && execution != nullptr, "allocate a test task record");
-        const int slot = table_.slot_of(execution);
-        tinyos::Process* process = table_.process_at(slot);
-        require(process != nullptr, "bind the matching Process storage");
-        process->set_parent_id(parent_id);
-        execution->proc = process;
-        execution->kind = TASK_KIND_USER;
+        require(execution->kind == TASK_KIND_USER && execution->proc != nullptr,
+                "allocate binds a user task to its process");
+
+        execution->proc->set_parent_id(parent_id);
         execution->context.frame->a0 = argument;
-        return {id, slot, execution, process};
+        return {id, table_.slot_of(execution), execution, execution->proc};
     }
 
     void finish(const TestTask& target, long status) {
@@ -49,6 +47,7 @@ public:
     void reap(const TestTask& target) {
         require_equal(table_.find_slot(target.id), target.slot,
                       "reap targets the current public identity");
+        require_equal(target.process->reset(), 0, "reset exited process");
         require_equal(table_.recycle_dead_slot(target.slot), tinyos::TaskTable::RecycleResult::Ok,
                       "recycle a completed test record");
     }

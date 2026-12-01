@@ -3,7 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include "mm/vm.h"
+#include "arch/riscv/vm.h"
 
 #ifdef __cplusplus
 constexpr unsigned int USER_MEMORY_MAX_PAGE = 16U;

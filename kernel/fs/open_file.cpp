@@ -33,6 +33,9 @@ long OpenFile::write(
     if (kind_ == OpenFileKind::Console) {
         return console::write_console(source);
     }
+    if (kind_ == OpenFileKind::Pipe) {
+        return pipe_->write(source);
+    }
     if (kind_ != OpenFileKind::Disk || disk_file_.io.write == nullptr) {
         return -1;
     }
@@ -74,6 +77,11 @@ long OpenFile::read_current(
     if (!can_read()) {
         return -1;
     }
+
+    if (kind_ == OpenFileKind::Pipe){
+        return pipe_->read_current(destination);
+    }
+
     if (kind_ == OpenFileKind::Console) {
         const long count = console::read_console_current(destination);
         if (count == 0 && !destination.empty()) {
@@ -105,6 +113,9 @@ int OpenFile::commit_read(size_t count) noexcept {
         return console::commit_console_read(count);
     }
 
+    if (kind_ == OpenFileKind::Pipe) {
+        return pipe_->commit_read(count);
+    }
     if (kind_ == OpenFileKind::Disk) {
         // read_current 已按当前 inode 的长度裁剪了本次读取。
         if (count > SIZE_MAX - offset_) {
@@ -189,6 +200,28 @@ void OpenFilePool::release(OpenFile* file) noexcept {
         --entry.reference_count_;
 
         if (entry.reference_count_ == 0) {
+            if (entry.kind_ == OpenFileKind::Pipe) {
+                PipeSlot* slot = pipes_.get(entry.pipe_id_);
+                if (slot == nullptr || slot->live_ends == 0){
+                    PANIC_KERNEL("release: invalid pipe slot");
+                }
+
+                if (entry.access_ == OpenFileAccess::ReadOnly) {
+                    slot->buffer.close_read_end();
+                } else {
+                    slot->buffer.close_write_end();
+                }
+
+                --slot->live_ends;
+
+                if (slot->live_ends == 0 &&
+                    pipes_.release(entry.pipe_id_) != decltype(pipes_)::Status::Ok){
+                    PANIC_KERNEL("release: failed to recycle pipe slot");
+                }
+
+                entry.pipe_ = nullptr;
+                entry.pipe_id_ = {};
+            }
             entry.access_ = OpenFileAccess::ReadOnly;
             entry.kind_ = OpenFileKind::None;
             entry.file_ = nullptr;
@@ -214,6 +247,7 @@ size_t OpenFilePool::in_use() const noexcept {
 
     return using_files;
 }
+
 
 OpenFile* OpenFilePool::acquire_console(
     OpenFileAccess access
@@ -255,5 +289,57 @@ OpenFile* OpenFilePool::acquire_disk(
     }
 
     return nullptr;
+}
+
+bool OpenFilePool::acquire_pipe(
+    OpenFile*& reader,
+    OpenFile*& writer
+) noexcept {
+
+    OpenFile* endpoints[2]{};
+    std::size_t found = 0;
+
+    for (auto& entry : files_) {
+        if (entry.kind_ == OpenFileKind::None) {
+            endpoints[found++] = &entry;
+            if (found == 2) {
+                break;
+            }
+        }
+    }
+
+    if (found != 2) {
+        return false;
+    }
+
+    ResourceId<PipeTag> id{};
+    if (pipes_.acquire(id) != decltype(pipes_)::Status::Ok) {
+        return false;
+    }
+
+    PipeSlot* slot = pipes_.get(id);
+    *slot = PipeSlot{};  // 复用时清空缓冲区，并重新打开两端
+    slot->live_ends = 2;
+
+    endpoints[0]->access_ = OpenFileAccess::ReadOnly;
+    endpoints[0]->kind_ = OpenFileKind::Pipe;
+    endpoints[0]->file_ = nullptr;
+    endpoints[0]->pipe_id_ = id;
+    endpoints[0]->pipe_ = &slot->buffer;
+    endpoints[0]->reference_count_ = 1;
+    endpoints[0]->offset_ = 0;
+
+    endpoints[1]->access_ = OpenFileAccess::WriteOnly;
+    endpoints[1]->kind_ = OpenFileKind::Pipe;
+    endpoints[1]->file_ = nullptr;
+    endpoints[1]->pipe_id_ = id;
+    endpoints[1]->pipe_ = &slot->buffer;
+    endpoints[1]->reference_count_ = 1;
+    endpoints[1]->offset_ = 0;
+
+    reader = endpoints[0];
+    writer = endpoints[1];
+
+    return true;
 }
 }

@@ -33,7 +33,7 @@
 
 ## 阶段 1：最小 ELF + boot stack
 
-- [ ] `linker.ld`：BASE `0x80200000`，`ENTRY(_start)`，`.text.entry` 放在最前，导出页对齐的 `__kernel_start`、`__kernel_end`。
+- [ ] `kernel/arch/riscv/linker.ld` 使用 BASE `0x80200000` 和 `ENTRY(_start)`，将 `.text.entry` 放在最前，并导出页对齐的 `__kernel_start`、`__kernel_end`。
 - [ ] `kernel/entry.S`：`_start` → `la sp, boot_stack_top` → `call kernel_main` → 停机循环；`.bss.stack` 里放 16 KiB 栈，按 16 字节对齐。
 - [ ] `kernel/main.c`：空 `kernel_main` 或只做停机。
 

@@ -84,8 +84,45 @@ make test-process
 
 两端关闭的方法、队列回绕后读出的字节顺序，以及过量提交保留队列都符合预期。待上述问题集中修正后复验 B53。
 
+### 第二轮复验（2026-11-29）
+
+宿主 CMake 已接入 `pipe_buffer.cpp`。读取、重复读取与提交、关闭写端后排空及 EOF 均符合预期。内核构建、4 项 CTest、27 项 QEMU 进程回归通过。原定向探针通过 25/29 项，剩余问题集中在 `write()`。
+
+- 只剩三个空位时写四个字节，队列实际入队三个，`pushed` 却计了四次。应在 `try_push` 返回 `false` 时结束循环，只对成功入队计数。
+- 空管道写 257 字节应返回 256，当前容量校验提前返回 `0`。原探针随后的大缓冲区读取失败也源于此时队列仍空。
+- 写端还开着时，空输入应先返回 `0`。当前读端关闭时返回 `-1`，补测满队列时返回 `-2`。顺序应是检查写端关闭、处理空输入、检查读端关闭，再尝试入队。
+
+定向日志见 `.cache/batch53-recheck.ipIznTne/host_probe.log` 和 `empty-full.log`，进程回归见 `.cache/process-regression/20261129-115026-4/results.json`。
+
+### 固定 P0 通过（2026-11-29）
+
+写入先处理写端关闭、空输入和读端关闭，再逐字节尝试入队。每次成功才增加计数，首次入队失败就停。空管道收到 257 字节时返回 256，只剩三个槽时收到四字节返回 3，满队列接到空输入时返回 0。单独编译测试的命令在 WSL 的项目根目录执行。
+
+```bash
+c++ -std=c++20 -Wall -Wextra -Wpedantic -iquote include \
+    .cache/batch53-review.UXUAtInY/host_probe.cpp kernel/fs/pipe_buffer.cpp \
+    -o .cache/batch53-final.UZg1SS2y/host_probe
+.cache/batch53-final.UZg1SS2y/host_probe
+```
+
+原宿主探针 29/29 项通过，满队列空写补测通过。`make -j4 kernel/fs/pipe_buffer.o`、`make -j4`、`make test` 的 4 项 CTest，以及 `make test-process` 的 27 项 QEMU 进程回归均通过。日志见 `.cache/batch53-final.UZg1SS2y/` 和 `.cache/process-regression/20261129-115538-4/results.json`。本批功能验收停在缓冲区，FD 接线排在下一步。
+
 ## 5. 验收后的三道理解题
 
 1. 队列里有 `A B C`，读端先取两个字节，复制到用户空间失败。下一次读两个字节会得到什么？哪一步决定队首移动？
 2. 写端关闭时队列里还有一个字节。读端连续读、提交、再读，哪一次返回 EOF？
 3. 容量为 256，当前还剩两个空位。写端传四个字节，返回值是多少？调用方重试时从哪一个字节继续？
+
+### 作者原答（2026-11-29）
+
+> 下一次只会读到1个字节，commit才是负责提交的，这里负责队首移动
+>
+> 第二次就会返回EOF，因为第一次提交只会就无法写入，然后commit_read之后size = 0，队内为空
+>
+> 会直接return false然后然后2，因为pushed == 2,调试放重试时候从第三个字节开始继续
+
+### 集中澄清
+
+1. 下次仍得到 `A B`，返回 `2`。第一次从队列取出 `A B` 时，`read_current()` 只复制字节。用户复制失败时，`syscall_read()` 在调用 `commit_read()` 前返回，队列仍为 `A B C`。作者判断 `commit_read()` 决定队首移动是对的。只有成功提交 `2` 之后才剩下 `C`。 [用户复制与提交](../../kernel/fs/file_syscall.cpp#L112) · [队首与长度更新](../../include/lib/byte_queue.hpp#L44)
+2. 第二次正长度读返回 `0`，即 EOF。第一次读返回 `1`，提交后队列长度变成 `0`。写端在题目起点已关闭，所以此时同时满足队列为空和写端已关。写端还开着时，同样的空读会返回 `-2`。 [EOF 条件](../../kernel/fs/pipe_buffer.cpp#L33)
+3. `write()` 返回 `2`。第三个字节的 `try_push()` 返回 `false`，退出写入循环。实际成功入队两次，所以 `pushed == 2`。等队列有空间后，从第三个字节继续。 [短写实现](../../kernel/fs/pipe_buffer.cpp#L21)

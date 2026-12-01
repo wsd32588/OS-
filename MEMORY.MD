@@ -1,28 +1,74 @@
 # TinyOS 项目记忆
 
-最后更新：2026-11-29
+最后更新：2026-12-01
 
 ## 项目推进安排（2026-11-25）
 
 当前先回 TinyOS 主线，固定的周二安排已取消。需要做其他项目时可以随时开始，多个项目可以并行推进。
 
+2026-11-30 更新第一版目标。TinyOS 以 rCore 第三版正文为参考推进到第 9 章 I/O 设备管理，同时完成冻结文档 S1 的基础架构。既有 rCore 第 1 至第 4 章独立学习记录保留，后续章节用于指导 TinyOS 的批次。当前接着分清单个任务退出与进程整体退出，实际验证同进程真实线程共享资源。虚拟线程批次执行、恢复及 C++ 工具链自举列入后续阶段，§5.1 保留长期目标。 [第一版范围](docs_from_riscv/TINYOS_EVOLUTION.md#第一版的完成范围) · [对象模型](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md)
+
+## B54 管道 FD（2026-11-29—30）
+
+固定 P0 通过。`user_pipe()` 为同一 `PipeBuffer` 创建读、写两个 `OpenFile`，经进程的 `Bind` 安装并写回 `[读端 FD, 写端 FD]`。最后一个端点引用释放时关闭该端。协作者移除内置文件分支误调用管道 `commit_read()` 的一行，复跑构建、4 项 CTest、27 项 QEMU 进程检查和 500 轮压力均通过。宿主专项 6 场景和 QEMU 专项 10 项检查验证真实父子进程 EOF、单空位拒绝以及连续 12 次写回失败后的回收。三题原答与澄清已归档。第七章后续功能是 shell 的单个 `|`。 [B54 验收与证据](docs_from_riscv/tinyos/BATCH54_PIPE_FDS.md#固定-p0-通过2026-11-30) · [理解题](docs_from_riscv/tinyos/BATCH54_PIPE_FDS.md#4-验收后的理解题)
+
+`ResourceSlots` 已改为固定 `Slot` 数组，每槽含对象、占用状态和 32 位代数。分配扫描空位，`get` 和 `release` 校验句柄。临时宿主探针通过满池、稳定地址、旧句柄拒绝与 65537 次复用，RV64 常量初始化和四管道槽布局 1184 字节通过编译检查。资源槽已接入 `OpenFilePool` 的管道池。 [资源槽实现](include/lib/resource_slots.hpp)
+
 ## 对象模型设计更新（2026-11-29）
+
+作者明确重构目标为操作、资源与执行体三者分离。操作组织调用和提交，资源模块管理自身数据与寿命，执行体保存现场与调度状态。`Bind` 保存资源引用关系。按实际调用路径验证边界，用 C++ 模板复用同规则的算法，性能优化按具体路径测量。 [设计目标](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md#设计目标)
+
+B54 后继续对象模型迁移。执行槽和进程槽已独立分配，`task.proc` 关联两者，`Bind` 跟随进程槽。宿主验证用户任务在任务槽 1、进程在进程槽 0，回收后原进程槽的 PID 必须清为 `-1`。内核构建、4 项 CTest、27 项 QEMU 进程检查和 500 轮槽位压力通过。下一步拆分退出时的任务槽回收与 `waitpid` 收集进程记录。 [迁移记录](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md#10-任务槽与进程槽独立分配)
+
+`peek_exit()` 已改为遍历进程槽。遇到匹配且仍在运行的子进程时继续扫描，只有活子进程匹配时返回 `TASK_PEEK_RUNNING`。修复前 U1 创建子进程后立刻调用 `waitpid(-1)` 得到 `-1`，触发 reaper 带子进程退出的停机路径。修复后内核构建、4 项 CTest、27 项 QEMU 进程检查和 500 轮压力通过。 [退出查询](kernel/task/user_task_exit.cpp#L64) · [进程回归](.cache/process-regression/20261130-204105-11/results.json)
+
+`recycle_dead_slot()` 已只清任务元数据并标记 `TASK_UNUSED`，`Process::reset()` 已移到 `task_reap()`。`waitpid` 写回结果后仍按原时机先清进程再清任务。内核构建、4 项 CTest、27 项 QEMU 进程检查和 500 轮槽位压力复验通过。 [回收调用](kernel/task/sched.cpp#L364) · [进程回归](.cache/process-regression/20261130-212226-9/results.json)
+
+子进程检查、孤儿收养和 `task_reap()` 均查 `Process` 槽。用户任务退出后，调度器记住旧任务槽号，下一次 trap 回收该槽。`waitpid` 写回结果后只重置进程槽。首次接线时误将回收成功判为 fatal，另混用了任务 ID 与任务槽号、PID 与进程槽号，且退出清理晚于调度。修正后内核构建、4 项 CTest、27 项 QEMU 进程检查和 500 轮槽位压力通过。隔离 QEMU 验证了在父进程收集前复用旧任务槽、保留两份独立退出码，以及收养已退出的孤儿。 [迁移记录](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md#11-任务槽先于进程槽回收)
+
+2026-12-01 作者将 `task_destroy()` 拆成 `finish()` 标记 `TASK_DEAD` 和 `release_process_resources(Process&, kernel_root)` 切回内核页表、关 FD、释放地址空间。现在 `finish()` 扫描同一 `Process` 的活任务，最后一条执行流退出才处理进程收养、退出记录和共享资源释放。隔离 QEMU 用同一个用户程序的参数 1、2 启动 A1、A2，使用独立用户栈。A1 的槽回收时 A2 仍阻塞，父进程 `waitpid` 返回 `-2`；A2 醒来后从原 FD 读到下一字节 `i`，最终父进程仅收集到一次状态 `42`。隔离移除判断后复现过早释放。改后内核构建、4 项 CTest、27 项 QEMU 进程回归和 500 轮压力通过。双任务接线只存在于测试副本，正式创建路径仍是一进程一个用户任务。 [退出判断](kernel/task/user_task_exit.cpp#L138) · [专项日志](.cache/shared-process-exit-s0yzew1u/current-qemu.log) · [进程回归](.cache/process-regression/20261201-005441-11/results.json) · [压力回归](.cache/task-table-stress/20261201-005441-45/results.json)
+
+`TaskTable::allocate()` 已接收可选的 `existing_process`，已有进程分支只分配任务槽和任务 ID。隔离 QEMU 改用正式分配接口，确认任务 ID 2 共享 PID 1 且未占新进程槽，拒绝内核任务挂用户进程、外部进程和空进程槽，A1/A2 的 FD 共享和退出收集继续通过。内核构建、4 项 CTest、27 项 QEMU 进程检查和 500 轮压力通过。正式用户创建入口仍走新建进程分支；后续线程创建需提供独立用户栈和入口现场。 [任务分配](kernel/task/task_table.cpp#L92) · [专项日志](.cache/task-attach-tybpjiih/qemu.log) · [进程回归](.cache/process-regression/20261201-155228-14/results.json) · [压力回归](.cache/task-table-stress/20261201-155230-73/results.json)
+
+`Process` 已记录 PID，正式构建先复用 `task_id` 的数值。`fork`、`spawn` 返回新进程的 PID，并写入父进程的 PID。启动配置 reaper、退出时的孤儿收养和 `waitpid` 都按 PID 工作。宿主用任务号 `1` 和 PID `73` 验证查找及回收后旧 PID 失效。QEMU 隔离构建用 `PID = task_id + 100` 验证创建、等待和收养。内核构建、4 项 CTest、27 项进程回归及 500 轮槽位压力通过。 [宿主回归](test/test_task_table.cpp#L133) · [进程身份迁移](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md#9-进程操作使用-pid)
 
 共享设计讨论的后半段确定 `Bind` 是局部访问关系，全局 `BindFlash` 从目标移除。进程与线程分别管理各自状态，资源由所属模块执行和回收。先用现有同步 FD 读核对权限、借用和提交，保留当前 ABI 和资源所有者。现有 `OpenFilePool` 引用计数继续生效，固定容量关系集合与异步事件按实际场景分阶段验证。B53 缓冲区继续原有 P0。 [对象模型与迁移路线](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md)
 
+迁移第一步已完成。同步读借用原有 FD 槽中的 `OpenFile`，完整 `long` FD 由表统一校验。宿主验证超范围 FD、双 FD 共享偏移及复制失败重试，4 项 CTest、27 项进程回归、正式 QEMU `< /etc/about` 基线通过。下一步集中任务槽和进程槽的既有一对一关联。 [同步读迁移记录](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md#5-第一步完成同步读的-fd-边界2026-11-29)
+
+作者希望优先用模板复用规则相同的操作。`TaskTable` 曾用局部 `slot_at()` 共享槽查找，现在由 `FixedSlots` 处理。任务与文件的寿命由各自模块管理。 [模板复用记录](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md#在迁移中复用模板)
+
+用户任务创建和宿主工厂已直接使用 `TaskTable::allocate(task_kind, task**)` 设置的 `proc` 和 `kind`。内核构建、4 项 CTest、27 项进程回归及 500 轮任务槽压力通过。 [任务分配收尾](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md#7-任务与进程的创建关联2026-11-29)
+
+FD 表已迁入每进程的 `Bind`。任务表建立关联后发布用户任务，进程退出先关闭 FD，回收时解除绑定。宿主测试验证子进程关闭继承 FD 时父进程的同号 FD 仍有效。内核构建、4 项 CTest、27 项 QEMU 进程检查和 500 轮槽位压力通过。当前仍为一进程一用户执行槽，`Bind` 与 `Process` 同槽分配。 [迁移与验证](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md#8-fd-表迁入-bind)
+
+定长存储设计区分实体槽和成员列表。实体槽回收时保留其他对象的位置，跨回收边界的句柄可用槽号与代数校验。需要枚举线程成员时，可用 `StaticVec` 保存有上限的线程 ID 列表。 [定长容器](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md#定长容器与对象身份)
+
+`TaskTable` 的任务、进程和预留 `Bind` 槽已接入 `FixedSlots<T, Capacity>`，共用越界检查和按条件查找；任务槽的占用仍由 `TASK_UNUSED` 表示。通过内核构建、4 项 CTest、27 项进程回归和 500 轮 QEMU 压力测试。第一轮压力测试期间 `static_vec.hpp` 有并行改动，源哈希检查失败，固定快照复跑通过。记录见 `.cache/process-regression/20261129-174744-14/results.json` 和 `.cache/fixed-slots-orgh3a1l/.cache/task-table-stress/20261129-174836-4/`。 [槽容器](include/lib/fixed_slots.hpp)
+
+新增设计设想：创建新进程与独立 `Bind`，准备成功后将调用线程迁入新进程作为首条线程，其余线程留在旧进程。待明确迁走最后一条线程的退出规则以及多线程地址空间复制时的用户锁语义。 [线程迁入新进程](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md#将调用线程迁入新进程)
+
+系统调用入口已迁到 `syscall_dispatch.cpp`，保留 `syscall_handle` 的 C ABI，按完整 `a7` 查编译期表并返回应恢复的 `trap_frame*`。直属子进程和退出记录的查找归入 `user_task_exit.cpp`，调度器负责当前任务验证和槽回收。4 项 CTest、27 项 QEMU 进程回归、500 轮任务压力、正式 shell 命令与未知 syscall 拒绝均通过。 [系统调用与退出记录迁移](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md#6-系统调用分发表与退出记录查询2026-11-29)
+
+## RISC-V 内核文件归位（2026-11-29）
+
+启动汇编、内核链接脚本、trap 处理、定时器实现和 Sv39 页表实现迁到 `kernel/arch/riscv/`，Sv39 页表 API 和页表项头迁到 `include/arch/riscv/`。更新内核 Makefile、宿主构建、QEMU 验证脚本的复制及链接路径。已迁文件只调整位置和 include，内核入口仍是 `0x80200000`。目前 `sched.cpp` 和 syscall 入口仍有 RISC-V 寄存器相关代码，地址类型仍有 Sv39 约束。 [当前目录地图](docs_from_riscv/tinyos/TINYOS_ARCHITECTURE.md)
+
+迁移前工作区的 `TaskTable::allocate()` 已改成双参数，3 处内核调用及 2 处宿主调用待补。验证副本只给这 5 处补参数，内核构建、4 项 CTest、27 项 QEMU 进程检查、25 轮槽位压力和用户 shell `/bin/worker --stdin < /etc/about` 通过。日志在 `.cache/tinyos-riscv-arch-7119_uwg/`。工作区的 `make test-qemu` 在迁移前后均停在旧探针查找 `boot_stages.c`，正式文件已是 `boot_stages.cpp`。
+
 ## x86 BIOS 启动到 C 的独立实验（2026-11-29）
 
-`experiments/x86-boot/` 用 512 字节镜像演示 SeaBIOS → 16 位实模式 → 32 位保护模式 → freestanding C。GNU ld 入口和 BIOS 加载地址均为 `0x7c00`。本机用缓存的 x86 QEMU 10.2.1 成功输出 `x86: reached C`，镜像有 `55 aa` 签名，运行前后字节一致。`make -C experiments/x86-boot run QEMU="$PWD/.cache/x86-boot-qemu/run"` 可重放。输出见 `.cache/x86-boot-qemu/boot.stdout.log`。B53 仍是主线当前批次。 [实验说明](experiments/x86-boot/README.md)
+`experiments/x86-boot/` 用 512 字节镜像演示 SeaBIOS → 16 位实模式 → 32 位保护模式 → freestanding C。GNU ld 入口和 BIOS 加载地址均为 `0x7c00`。本机用缓存的 x86 QEMU 10.2.1 成功输出 `x86: reached C`，镜像有 `55 aa` 签名，运行前后字节一致。`make -C experiments/x86-boot run QEMU="$PWD/.cache/x86-boot-qemu/run"` 可重放。输出见 `.cache/x86-boot-qemu/boot.stdout.log`。 [实验说明](experiments/x86-boot/README.md)
 
-## B53 管道缓冲区任务已交付（2026-11-28）
+## B53 管道缓冲区固定 P0 通过（2026-11-29）
 
 第七章从 256 字节的内存管道开始。沿用控制台环形队列，提到公共 `ByteQueue`，`PipeBuffer` 增加端点状态并区分 `-2`、EOF 与读端关闭。先在宿主验收顺序、消费、短写、回绕和关闭，后续接一对 FD，再接 shell `|`。[B53 任务](docs_from_riscv/tinyos/BATCH53_PIPE_BUFFER.md)
 
-2026-11-29 补第七章导读，沿用作者提出的 `ByteQueue<Capacity>` 头文件模板，控制台和管道各使用 256 字节的实例。基线用 B52 QEMU 内核实测 `/bin/worker --stdin < /etc/about`，输出 `TinyOS builtin fs` 后返回提示符。证据见 `.cache/pipe-primer-baseline.hbpa_mpj/serial.bin`。B53 仍在实现，后续 FD 与 `|` 为规划。 [第七章导读](docs_from_riscv/tinyos/PIPE_PRIMER.md)
+2026-11-29 补第七章导读，沿用作者提出的 `ByteQueue<Capacity>` 头文件模板，控制台和管道各使用 256 字节的实例。基线用 B52 QEMU 内核实测 `/bin/worker --stdin < /etc/about`，输出 `TinyOS builtin fs` 后返回提示符。证据见 `.cache/pipe-primer-baseline.hbpa_mpj/serial.bin`。后续 FD 与 `|` 为规划。 [第七章导读](docs_from_riscv/tinyos/PIPE_PRIMER.md)
 
-`ByteQueue<Capacity>` 实现已归入头文件，内核和宿主测试通过包含头文件实例化，构建清单移除独立队列源文件。修正前内核链接缺少 `ByteQueue<256>` 实例，修正后 `make -j4`、4 项 CTest、`make test-process` 通过，并用 `ByteQueue<3>` 验证了独立实例化和回绕。进程回归见 `.cache/process-regression/20261129-012200-3/results.json`。下一步是 B53 的 `PipeBuffer`。
+`ByteQueue<Capacity>` 实现已归入头文件，内核和宿主测试通过包含头文件实例化，构建清单移除独立队列源文件。修正前内核链接缺少 `ByteQueue<256>` 实例，修正后 `make -j4`、4 项 CTest、`make test-process` 通过，并用 `ByteQueue<3>` 验证了独立实例化和回绕。进程回归见 `.cache/process-regression/20261129-012200-3/results.json`。
 
-`PipeBuffer` 首轮检查已记录。内核编译、4 项既有 CTest、27 项 QEMU 进程回归通过。定向宿主探针通过 11/29 项，复现写入计数、空队列、提交时检查错误端点三处问题。宿主 CMake 尚未纳入 `pipe_buffer.cpp`。待修正后重跑已有探针，结果见 `.cache/batch53-review.UXUAtInY/host_probe.log`。 [B53 首轮检查](docs_from_riscv/tinyos/BATCH53_PIPE_BUFFER.md#4-首轮检查2026-11-29)
+作者接入宿主构建并修正读与提交语义，随后委托协作者修正 `write()` 的空输入顺序和实际入队计数。原探针 29/29 项、满队列空写补测、内核构建、4 项 CTest、27 项 QEMU 进程回归均通过。日志见 `.cache/batch53-final.UZg1SS2y/` 和 `.cache/process-regression/20261129-115538-4/results.json`。三题已归档：复制失败重读相同前缀，关闭写端后读空才是 EOF，短写从未入队的首字节重试。 [B53 验收](docs_from_riscv/tinyos/BATCH53_PIPE_BUFFER.md#固定-p0-通过2026-11-29) · [理解题](docs_from_riscv/tinyos/BATCH53_PIPE_BUFFER.md#5-验收后的三道理解题)
 
 ## MathLab 矩阵乘向量用户程序（2026-11-28）
 

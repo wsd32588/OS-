@@ -6,7 +6,7 @@
 #include "fs/builtin_fs.hpp"
 #include "fs/file_service.hpp"
 #include "mm/pmm.h"
-#include "mm/vm.h"
+#include "arch/riscv/vm.h"
 #include "task/sched.h"
 #include "task/timer.h"
 #include "mm/user_loader.h"

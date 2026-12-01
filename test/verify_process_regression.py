@@ -28,7 +28,7 @@ def replace_one(path, old, new):
 
 
 def source_hashes():
-    paths = [ROOT / "Makefile", ROOT / "linker.ld"]
+    paths = [ROOT / "Makefile"]
     for directory in SOURCE_DIRECTORIES:
         paths.extend(path for path in (ROOT / directory).rglob("*")
                      if path.is_file() and "build" not in path.parts and
@@ -42,8 +42,7 @@ def prepare_workspace(output):
     ignore = shutil.ignore_patterns("*.o", "*.d", "*.elf", "*.bin", "*.su", "build", "__pycache__")
     for directory in SOURCE_DIRECTORIES:
         shutil.copytree(ROOT / directory, workspace / directory, ignore=ignore)
-    for name in ("Makefile", "linker.ld"):
-        shutil.copyfile(ROOT / name, workspace / name)
+    shutil.copyfile(ROOT / "Makefile", workspace / "Makefile")
     for name in ("main.c", "worker.c"):
         shutil.copyfile(FIXTURE / name, workspace / "user" / name)
     factory = workspace / "kernel/boot/private/boot_tasks.cpp"
@@ -72,8 +71,8 @@ def prepare_workspace(output):
     wrappers = " ".join("--wrap=" + name for name in (
         "pmm_alloc_page", "pmm_free_page", "user_address_space_release", "task_reap",
         "process_spawn_builtin", "sched_fork_current", "sched_exec_current", "syscall_handle"))
-    replace_one(makefile, "$(LD) -T linker.ld $(OBJS) -o $@",
-                "$(LD) " + wrappers + " -T linker.ld $(OBJS) -o $@")
+    replace_one(makefile, "$(LD) -T $(KERNEL_LINKER_SCRIPT) $(OBJS) -o $@",
+                "$(LD) " + wrappers + " -T $(KERNEL_LINKER_SCRIPT) $(OBJS) -o $@")
     return workspace
 
 

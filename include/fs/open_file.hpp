@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <span>
 
+#include "fs/pipe_buffer.hpp"
 #include "storage/block_cache.hpp"
 
 namespace tinyos::storage {
@@ -17,7 +18,8 @@ enum class OpenFileKind {
     None,
     Builtin,
     Console,
-    Disk
+    Disk,
+    Pipe,
 };
 
 enum class OpenFileAccess {
@@ -60,6 +62,8 @@ private:
     OpenFileAccess access_{OpenFileAccess::ReadOnly};
     OpenFileKind kind_{OpenFileKind::None};
     const BuiltinFile* file_{};
+    PipeBuffer* pipe_{};
+    ResourceId<PipeTag> pipe_id_{};
     DiskFile disk_file_{};
     size_t offset_{};
     size_t reference_count_{};
@@ -81,12 +85,14 @@ public:
     OpenFile* acquire_disk(
         const DiskFile& file, OpenFileAccess access = OpenFileAccess::ReadOnly
     ) noexcept;
+    bool acquire_pipe(OpenFile*& reader, OpenFile*& writer) noexcept;
     bool retain(OpenFile* file) noexcept;
     void release(OpenFile* file) noexcept;
     size_t in_use() const noexcept;
 
 private:
     OpenFile files_[kCapacity]{};
+    PipeResSlot<4> pipes_{};
 };
 }
 #endif

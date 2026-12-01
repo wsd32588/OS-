@@ -25,6 +25,7 @@
 #define SYSCALL_DUP2                    21
 #define SYSCALL_OPEN_FLAGS              22
 #define SYSCALL_READ_DISK_DIR           23
+#define SYSCALL_PIPE                    24
 #define SYSCALL_DISK_DIR_NAME_BYTES     28
 #define SYSCALL_WRITE_MAX               256
 #define SYSCALL_READ_MAX                256

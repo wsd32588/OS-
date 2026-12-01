@@ -9,8 +9,8 @@
 | ID | 优先级 | 类型 | 位置 | 一句话问题 | 状态 |
 |---|---|---|---|---|---|
 | P0-1 | P0 | 正确性/资源 | `kernel/mm/user_address_space.cpp:139-252` | clone 失败统一回滚（local candidate + out_release） | 已完成 |
-| P0-2 | P0 | 正确性/资源 | `kernel/mm/vm.cpp:157-180` | map 中间页表分配失败留下空表 | 待定 |
-| P0-3 | P0 | 健壮性 | `kernel/task/trap.c:32-38` | U-mode 非页错误异常会 kernel halt | 待定 |
+| P0-2 | P0 | 正确性/资源 | `kernel/arch/riscv/vm.cpp:157-180` | map 中间页表分配失败留下空表 | 待定 |
+| P0-3 | P0 | 健壮性 | `kernel/arch/riscv/trap.c:32-38` | U-mode 非页错误异常会 kernel halt | 待定 |
 | P0-4 | P0 | 正确性/测试 | `kernel/mm/user_memory.cpp:96-153` | release 隐式重试状态机复杂 | 待定 |
 | P0-5 | P0 | 契约/可维护性 | `kernel/task/user_task_exec.cpp:295-311` | exec 提交阶段不可回滚但未显式说明 | 待定 |
 | P1-1 | P1 | 性能/清晰 | `kernel/mm/user_access.cpp:48-50,105-107` | 用户复制逐字节循环 | 待定 |
@@ -30,7 +30,7 @@
 | P2-5 | P2 | 数据结构 | `include/mm/user_memory.h:9-21` | 固定 16 页，页记录信息不足 | 待定 |
 | P2-6 | P2 | 数据结构/性能 | `include/fs/file_descriptor_table.hpp:14,37`、`include/fs/open_file.hpp:51-70` | FD/OpenFile 固定容量 + 线性扫描 | 待定 |
 | P2-7 | P2 | 数据结构/性能 | `include/console/input_queue.hpp:10-25`、`kernel/console/input_queue.cpp:23,42` | 环形缓冲用 `%` 且逐字节读 | 待定 |
-| P2-8 | P2 | 数据结构/类型安全 | `include/mm/vm.h:78-100` | 页表项仍大量裸 `uint64_t` 位运算 | 待定 |
+| P2-8 | P2 | 数据结构/类型安全 | `include/arch/riscv/vm.h:78-100` | 页表项仍大量裸 `uint64_t` 位运算 | 待定 |
 | P2-9 | P2 | 可维护性 | `kernel/mm/user_loader.cpp:132-290` | 好的回滚模式没有复用 | 待定 |
 | P2-10 | P2 | 性能/扩展 | `include/mm/address.hpp:307-330` | `validate_no_overlap` 是 O(n²) | 待定 |
 | P3-1 | P3 | 测试脚本 | `test/verify_syscall_write.py` | `"setup"` 行少逗号导致 `SyntaxError` | 待定 |
@@ -122,7 +122,7 @@ out_release:
 
 - **状态**：待定
 - **改动量**：中
-- **位置**：`kernel/mm/vm.cpp:126-211`，重点 `157-180`
+- **位置**：`kernel/arch/riscv/vm.cpp:126-211`，重点 `157-180`
 - **原因**：`sv39_walk_to_leaf(create=1)` 在遍历过程中逐级分配页表。如果 L1 分配成功、L0 分配失败，函数返回 `SV39_ERR_NO_MEMORY`，但 L1 已经挂在父页表上，且为空，物理页被永久占用。低内存或故障注入时尤其明显。
 - **核心问题伪代码**：
 
@@ -159,7 +159,7 @@ if (next_table == NULL) {
 
 - **状态**：待定
 - **改动量**：小
-- **位置**：`kernel/task/trap.c:32-38`
+- **位置**：`kernel/arch/riscv/trap.c:32-38`
 - **原因**：用户在 U-mode 触发其它异常时（指令地址未对齐、load/store 地址未对齐、断点、非法 CSR 访问等），`is_user_fault()` 返回 false，`trap_handler()` 会走到最后的 `kernel halt`。一个用户程序不应该让内核停机。
 - **核心问题代码**：
 
@@ -767,7 +767,7 @@ static_assert((kCapacity & (kCapacity - 1)) == 0);
 
 - **状态**：待定
 - **改动量**：中
-- **位置**：`include/mm/vm.h:78-100`、`kernel/mm/vm.cpp` 多处
+- **位置**：`include/arch/riscv/vm.h:78-100`、`kernel/arch/riscv/vm.cpp` 多处
 - **原因**：`PageTableEntry` 已经封装了 PTE 编解码，但 `Sv39PageTable::entries` 仍是裸 `uint64_t`，`sv39_walk_to_leaf`、`map`、`unmap`、`reclaim_empty_tables` 里大量直接 `*entry & SV39_PTE_V`、`PageTableEntry(*entry)` 混用。类型安全性和可读性还有提升空间。
 - **核心问题代码**：
 

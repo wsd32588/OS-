@@ -109,7 +109,7 @@ static_assert(sizeof(UsedElement) == 8);
 /*
  * virtio_block_init 通过 QueueDesc、QueueDriver 和 QueueDevice 分别交给 QEMU
  * 这三个对象的物理基址。驱动静态持有它们，因为 QEMU 会在提交后通过基址访问
- * 共享内存。kernel/boot/entry.S 的 _start 在启动时清零这些对象。
+ * 共享内存。kernel/arch/riscv/entry.S 的 _start 在启动时清零这些对象。
  */
 alignas(16) static Descriptor g_descriptors[kQueueSize]{}; // 下标是描述符编号。
 alignas(2) static AvailableRing g_available{}; // heads[] 的下标是驱动的提交槽号。

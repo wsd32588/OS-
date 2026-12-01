@@ -1,7 +1,7 @@
 #ifndef TINYOS_FS_FILE_SYSCALL_H
 #define TINYOS_FS_FILE_SYSCALL_H
 
-#include "mm/vm.h"
+#include "arch/riscv/vm.h"
 
 #ifdef __cplusplus
 extern "C" {

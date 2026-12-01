@@ -21,8 +21,9 @@ public:
     int open(OpenFilePool& pool, const BuiltinFile& file) noexcept;
     int close(OpenFilePool& pool, int fd) noexcept;
     void close_all(OpenFilePool& pool) noexcept;
-    OpenFile* get(int fd) noexcept;
-    const OpenFile* get(int fd) const noexcept;
+    // 校验完整 FD 值。返回值借用当前槽指向的对象，使用期间须保持槽的绑定。
+    OpenFile* get(long fd) noexcept;
+    const OpenFile* get(long fd) const noexcept;
     bool empty() const noexcept;
 
     int open_console(
@@ -36,6 +37,7 @@ public:
         OpenFilePool& pool, const DiskFile& file,
         OpenFileAccess access = OpenFileAccess::ReadOnly
     ) noexcept;
+    int open_pipe(OpenFilePool& pool, int (&out_fd)[2]) noexcept;
     int duplicate_to(OpenFilePool& pool, int source_fd, int target_fd) noexcept;
     void adopt(FileDescriptorTable& source) noexcept;
 private:

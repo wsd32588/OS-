@@ -155,8 +155,7 @@ def run() -> None:
         for name in ("include", "kernel", "drivers", "user", "lib"):
             shutil.copytree(repository / name, workspace / name,
                             ignore=shutil.ignore_patterns("*.o", "*.d", "build"))
-        for name in ("Makefile", "linker.ld"):
-            shutil.copy2(repository / name, workspace / name)
+        shutil.copy2(repository / "Makefile", workspace / "Makefile")
         stages = workspace / "kernel/boot/private/boot_stages.c"
         stages.write_text(instrument(stages.read_text()))
 

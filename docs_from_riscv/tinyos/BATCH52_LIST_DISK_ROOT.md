@@ -71,7 +71,7 @@ od -An -tx1 -j 4096 -N 13 /home/asus/tinyos/.cache/batch52-qemu.l7qNQDQX/disk.ra
 ## 1. 一次列目录请求
 
 1. [user/main.c](../../user/main.c) 的 `main` 在 U 态认出 `ls /disk`，从下标 0 开始调用 `user_read_disk_dir(index, name)`。`index` 是第几条目录项。shell 每得到一个合法名字就打印一行，然后把下标加一。
-2. [user/syscall.S](../../user/syscall.S) 的 `user_read_disk_dir` 用 `a0` 传下标、`a1` 传用户缓冲区地址、`a7` 传系统调用号 23。在 S 态，[kernel/task/syscall.c](../../kernel/task/syscall.c) 的 `syscall_handle` 经统一的文件系统调用入口转发。[kernel/fs/file_syscall.cpp](../../kernel/fs/file_syscall.cpp) 的 `tinyos::fs::dispatch_file_syscall` 从当前进程取页表，并把下标和地址交给 `fs_syscall_read_disk_dir`。这个入口先把名字读到内核数组，拿到一条后用 `user_copy_to` 写回 shell 的缓冲区。
+2. [user/syscall.S](../../user/syscall.S) 的 `user_read_disk_dir` 用 `a0` 传下标、`a1` 传用户缓冲区地址、`a7` 传系统调用号 23。在 S 态，`syscall_handle` 经统一的文件系统调用入口转发。`tinyos::fs::dispatch_file_syscall` 从当前进程取页表，并把下标和地址交给 `fs_syscall_read_disk_dir`。这个入口先把名字读到内核数组，拿到一条后用 `user_copy_to` 写回 shell 的缓冲区。 [系统调用入口](../../kernel/task/syscall_dispatch.cpp) · [文件系统调用](../../kernel/fs/file_syscall.cpp)
 3. [kernel/fs/file_service.cpp](../../kernel/fs/file_service.cpp) 的 `tinyos::fs::read_disk_root_entry` 取已挂载设备的缓存和布局，交给 [kernel/storage/disk_directory.cpp](../../kernel/storage/disk_directory.cpp) 的 `tinyos::storage::read_root_directory_entry`。第一次枚举时，存储层从扇区 2 解码根 inode 0，得到长度 128 和目录数据扇区 7。下标 0 对应扇区 7 里的前 32 字节，交付 `hello-old`。下标 2 对应偏移 64，交付 `app`。下标 4 已到末尾，返回 0。
 
 目录项已经保存文件名和目标 inode 编号。列目录只校验这条记录的名字与编号范围。`bad` 的目录项合法，所以也会列出来。执行它时，B51 的装载路径才会读取文件内容并拒绝截断的 ELF。

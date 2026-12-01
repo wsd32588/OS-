@@ -237,6 +237,17 @@ long read_disk_file(
     return static_cast<long>(total);
 }
 
+long open_pipe(
+    FileDescriptorTable& table,
+    int (&out_fd)[2]
+) noexcept {
+    if (!file_service_ready()) {
+        return -1;
+    }
+
+    return table.open_pipe(g_open_files, out_fd);
+}
+
 long read_disk_root_entry(
     std::uint64_t index, std::span<char> out_name
 ) noexcept {

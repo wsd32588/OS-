@@ -1,6 +1,6 @@
 #include "boot_private.h"
 
-#include "mm/vm.h"
+#include "arch/riscv/vm.h"
 
 int map_identity_range(
     Sv39PageTable *root,

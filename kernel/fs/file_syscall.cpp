@@ -7,6 +7,7 @@
 #include "fs/file_service.hpp"
 #include "fs/open_file.hpp"
 #include "mm/user_access.h"
+#include "process/bind.hpp"
 #include "process/process.hpp"
 #include "runtime/panic.h"
 #include "task/syscall.h"
@@ -29,6 +30,8 @@ long dispatch_file_syscall(Process& process, const trap_frame& frame) noexcept {
     case SYSCALL_READ_DISK_DIR: {
         return fs_syscall_read_disk_dir(process.root(), frame.a0, frame.a1);
     }
+    case SYSCALL_PIPE:
+        return fs::syscall_pipe(process, static_cast<uintptr_t>(frame.a0));
     default:
         return -1;
     }
@@ -59,7 +62,7 @@ long syscall_open_file(
         return -1;
     }
 
-    return process.open_file(
+    return process.binding()->open_file(
         std::span<const char>(
             path_buffer, static_cast<size_t>(path_length)), flags);
 }
@@ -74,14 +77,12 @@ long syscall_read(
 
     if (!file_service_ready() ||
         root == nullptr ||
-        requested_fd < 0 ||
-        requested_fd >= static_cast<long>(FileDescriptorTable::kCapacity) ||
         length > SYSCALL_READ_FILE_MAX) {
         return -1;
     }
 
-    OpenFile* file = process.find_open_file(
-        static_cast<int>(requested_fd));
+    // 调度入口保证这次同步调用期间 FD 表和用户页表有效，借用只持续到本次返回。
+    OpenFile* const file = process.binding()->find_open_file(requested_fd);
     if (file == nullptr ||
         !file->can_read()) {
         return -1;
@@ -134,7 +135,7 @@ long syscall_close(
         return -1;
     }
 
-    return process.close_file(static_cast<int>(requested_fd));
+    return process.binding()->close_file(static_cast<int>(requested_fd));
 }
 
 long syscall_write_fd(
@@ -149,7 +150,7 @@ long syscall_write_fd(
         requested_fd >= static_cast<long>(FileDescriptorTable::kCapacity)) {
         return -1;
     }
-    OpenFile* file = process.find_open_file(static_cast<int>(requested_fd));
+    OpenFile* file = process.binding()->find_open_file(static_cast<int>(requested_fd));
     if (file == nullptr || !file->can_write()) {
         return -1;
     }
@@ -182,10 +183,33 @@ long syscall_dup2(
         return -1;
     }
 
-    return process.duplicate_file(
+    return process.binding()->duplicate_file(
     static_cast<int>(source_fd), static_cast<int>(target_fd));
 }
 
+long syscall_pipe(Process& process, uintptr_t fd_address) noexcept {
+    const auto* root = process.root();
+    auto* bind = process.binding();
+    if (root == nullptr || bind == nullptr || fd_address == 0) {
+        return -1;
+    }
+
+    int fds[2]{};
+    if (bind->open_pipe(fds) != 0) {
+        return -1;
+    }
+
+    if (user_copy_to(root, fd_address, fds, sizeof(fds)) != SV39_OK) {
+        const int read_closed = bind->close_file(fds[0]);
+        const int write_closed = bind->close_file(fds[1]);
+        if (read_closed != 0 || write_closed != 0) {
+            PANIC_KERNEL("pipe: rolling back descriptors failed");
+        }
+        return -1;
+    }
+
+    return 0;
+}
 }
 
 extern "C" long fs_syscall_read_file(

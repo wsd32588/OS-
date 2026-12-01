@@ -1,7 +1,7 @@
 #include "test_vm.h"
 
 #include "mm/address.hpp"
-#include "mm/page_table_entry.hpp"
+#include "arch/riscv/page_table_entry.hpp"
 #include "c_api.hpp"
 #include "test_support.hpp"
 

@@ -3,7 +3,7 @@
 #include <span>
 
 #include "mm/user_loader.h"
-#include "mm/vm.h"
+#include "arch/riscv/vm.h"
 #include "user/user_elf.h"
 
 namespace tinyos {

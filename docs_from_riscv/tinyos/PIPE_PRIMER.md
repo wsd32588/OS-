@@ -90,10 +90,10 @@ tinyos>
 | 进度 | 做的是什么 | 到哪一步能看到什么 |
 | --- | --- | --- |
 | 已有基础 | 标准 FD、`read/write/close`、`fork/exec`、`dup2`、`<`。 | QEMU 里用 `/bin/worker --stdin < /etc/about` 看到内置文件内容。 |
-| 当前 B53 | 将已有队列提成 `ByteQueue<Capacity>`，在 `PipeBuffer` 中加读端、写端和 EOF 的含义。 | WSL 的宿主测试直接构造一个管道缓冲区，观察进队、读取、提交、关闭和返回值。 |
-| 后续接一对 FD | 内核创建一条管道，给调用者两个 FD。两端复用现有读写入口，`fork` 和 `close` 负责端点的引用寿命。 | 用户程序可以直接通过两个 FD 写入和读回，再用父子进程验证关闭后读到 EOF。 |
+| B53 已验收 | 将已有队列提成 `ByteQueue<Capacity>`，在 `PipeBuffer` 中加读端、写端和 EOF 的含义。 | WSL 的宿主测试直接构造一个管道缓冲区，观察进队、读取、提交、关闭和返回值。 |
+| [B54 已验收](BATCH54_PIPE_FDS.md#固定-p0-通过2026-11-30) | `user_pipe()` 给调用者两个 FD。两端复用现有读写入口，`fork` 和 `close` 负责端点的引用寿命。 | QEMU 中用户程序通过两个 FD 写入和读回，父子进程验证最后一个写端关闭后读到 EOF。 |
 | 后续接 shell `\|` | shell 创建管道，启动左、右两个子进程，重绑各自的 `1` 和 `0`，关闭多余引用并等待退出。 | 在 TinyOS 提示符输入 `/bin/worker \| /bin/worker --stdin`，看到输出后返回提示符。 |
 
 第七章的路线参考 rCore 的标准 I/O、管道和重定向。rCore 同章还讲信号，TinyOS 当前路线只排到了管道和 shell 接线。 [TinyOS 路线图](../TINYOS_EVOLUTION.md) · [rCore 第七章目录](https://rcore-os.cn/rCore-Tutorial-Book-v3/chapter7/index.html)
 
-手头的 B53 处理的是上面那张图中间的一小块。`ByteQueue` 先回答「下一批能拿到哪些字节」，`PipeBuffer` 再回答「队列空了，是等数据还是到 EOF」。 [B53 实现和宿主验证](BATCH53_PIPE_BUFFER.md)
+B53 中，`ByteQueue` 先回答「下一批能拿到哪些字节」，`PipeBuffer` 再回答「队列空了，是等数据还是到 EOF」。B54 把这套行为接到进程自己的 FD 表。 [B53 实现和宿主验证](BATCH53_PIPE_BUFFER.md) · [B54 实现任务](BATCH54_PIPE_FDS.md)

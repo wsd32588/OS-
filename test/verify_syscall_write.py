@@ -91,8 +91,7 @@ def copy_project(destination: Path) -> None:
             destination / name,
             ignore=shutil.ignore_patterns("*.o", "*.d", "build"),
         )
-    for name in ("Makefile", "linker.ld"):
-        shutil.copy2(REPO / name, destination / name)
+    shutil.copy2(REPO / "Makefile", destination / "Makefile")
 
 
 def build(workspace: Path) -> None:

@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "mm/vm.h"
+#include "arch/riscv/vm.h"
 
 #ifdef __cplusplus
 extern "C" {

@@ -1,6 +1,6 @@
 #include "process/process.hpp"
 #include "mm/user_address_space.h"
-#include "fs/file_service.hpp"
+#include "process/bind.hpp"
 
 namespace tinyos {
 
@@ -12,10 +12,25 @@ const TaskExitInfo& Process::exit_info() const noexcept {
     return exit_info_;
 }
 
-bool Process::resources_empty() const noexcept {
-    return files_.empty() && user_space_.empty();
+Bind* Process::binding() noexcept {
+    return bind_;
 }
 
+const Bind* Process::binding() const noexcept {
+    return bind_;
+}
+
+void Process::set_pid(int pid) noexcept {
+    pid_ = pid;
+}
+
+int Process::pid() const noexcept {
+    return pid_;
+}
+
+bool Process::resources_empty() const noexcept {
+    return (bind_ == nullptr || bind_->files_empty()) && user_space_.empty();
+}
 
 int Process::clone_address_space(UserAddressSpace& output) const {
     return user_address_space_clone(&user_space_, &output);
@@ -36,17 +51,13 @@ int Process::reset() {
     user_space_ = {};
     exit_info_ = {};
     parent_id_ = {kNoParentId};
+    pid_ = -1;
+    bind_ = nullptr;
     return 0;
 }
 void Process::adopt(UserAddressSpace& source) noexcept {
     user_space_ = source;
     source = {};
-}
-
-int Process::duplicate_file(
-    int source_fd, int target_fd
-) noexcept {
-    return fs::duplicate_file(files_, source_fd, target_fd);
 }
 
 void Process::record_exit(TaskExitInfo res) noexcept {
@@ -59,49 +70,14 @@ int Process::release_address_space() {
     return res;
 }
 
-int Process::open_file(
-    std::span<const char> path,
-    std::uint64_t flags
+bool Process::bind_to(
+    Bind* bind
 ) noexcept {
-    return fs::open_file(files_, path, flags);
-}
+    if (bind == nullptr || bind_ != nullptr) {
+        return false;
+    }
 
-fs::OpenFile* Process::find_open_file(
-    int fd
-) noexcept {
-    return files_.get(fd);
+    bind_ = bind;
+    return true;
 }
-
-const fs::OpenFile* Process::find_open_file(
-    int fd
-) const noexcept {
-    return files_.get(fd);
-}
-
-int Process::close_file(
-    int fd
-) noexcept {
-    return fs::close_file(files_, fd);
-}
-
-void Process::close_files() noexcept {
-    fs::close_all_files(files_);
-}
-
-int Process::clone_file_descriptors(
-    fs::FileDescriptorTable& output
-) const noexcept {
-    return fs::inherit_files(files_, output);
-}
-
-void Process::adopt_file_descriptors(
-    fs::FileDescriptorTable& source
-) noexcept {
-    files_.adopt(source);
-}
-
-bool Process::files_empty() const noexcept {
-    return files_.empty();
-}
-
 }

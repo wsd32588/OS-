@@ -7,7 +7,7 @@ unsigned long stress_allocations, stress_frees, stress_base_allocations, stress_
 unsigned long stress_available, stress_rounds, stress_full_batches;
 bool stress_started, stress_finished, stress_root_exiting;
 task* stress_root;
-int stress_root_id;
+int stress_root_pid;
 task* stress_tasks[tinyos::TaskTable::kCapacity];
 tinyos::Process* stress_processes[tinyos::TaskTable::kCapacity];
 void* stress_live_pages[64];
@@ -41,9 +41,9 @@ void stress_checkpoint(unsigned long phase, const trap_frame* frame) {
     stress_check(current != nullptr && supervisor_interrupts_disabled(), "USER checkpoint SIE0");
     if (phase == 0x1d) {
         stress_check(!stress_started && current->proc->parent_id() == tinyos::kNoParentId &&
-                     current->task_id == g_user_reaper_id, "initial reaper");
+                     current->proc->pid() == g_user_reaper_id, "initial reaper");
         stress_root = current;
-        stress_root_id = current->task_id;
+        stress_root_pid = current->proc->pid();
         stress_base_allocations = stress_allocations;
         stress_base_frees = stress_frees;
         stress_available = pmm_available_pages();
@@ -57,7 +57,7 @@ void stress_checkpoint(unsigned long phase, const trap_frame* frame) {
         uart_puts("[stress-observer] baseline ready\n");
         return;
     }
-    stress_check(stress_started && current == stress_root && current->task_id == stress_root_id,
+    stress_check(stress_started && current == stress_root && current->proc->pid() == stress_root_pid,
                  "same root identity");
     const uintptr_t frame_address = reinterpret_cast<uintptr_t>(frame);
     const uintptr_t stack_begin = reinterpret_cast<uintptr_t>(current->context.stack);
@@ -72,7 +72,7 @@ void stress_checkpoint(unsigned long phase, const trap_frame* frame) {
             const task* item = g_task_table.at(i);
             stress_check(item->state != TASK_UNUSED && item->kind == TASK_KIND_USER &&
                          item->proc == g_task_table.process_at(i), "five real USER records");
-            stress_check(item == stress_root || item->proc->parent_id() == stress_root_id,
+            stress_check(item == stress_root || item->proc->parent_id() == stress_root_pid,
                          "worker belongs to actual root");
         }
         ++stress_full_batches;

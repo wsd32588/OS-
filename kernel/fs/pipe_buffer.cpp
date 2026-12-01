@@ -1,27 +1,51 @@
 #include "fs/pipe_buffer.hpp"
 
+#include "task/syscall.h"
+
 namespace tinyos::fs {
 long PipeBuffer::write(
     std::span<const unsigned char> source
 ) noexcept {
-    if (source.empty() || source.size() > kCapacity || !write_open_ || queue_.full()) {
+    if (!write_open_) {
         return -1;
     }
 
-    for (size_t i = 0; i < source.size(); ++i) {
-        if (!queue_.try_push(source[i])) {
-            return -1;
-        }
+    if (source.empty()) {
+        return 0;
     }
 
-    return 0;
+    if (!read_open_) {
+        return -1;
+    }
+
+    long pushed = 0;
+    for (const unsigned char byte : source) {
+        if (!queue_.try_push(byte)) {
+            break;
+        }
+
+        ++pushed;
+    }
+
+    return pushed == 0 ? SYSCALL_ERR_WOULD_BLOCK : pushed;
 }
 
 long PipeBuffer::read_current(
     std::span<unsigned char> destination
 ) const noexcept {
-    if (destination.empty() || destination.size() != kCapacity || !read_open_) {
+    if (!read_open_) {
         return -1;
+    }
+
+    if (destination.empty()) {
+        return 0;
+    }
+
+    if (queue_.empty()) {
+        if (!write_open_) {
+            return 0;
+        }
+        return SYSCALL_ERR_WOULD_BLOCK;
     }
 
     return queue_.read_current(destination);
@@ -30,7 +54,7 @@ long PipeBuffer::read_current(
 int PipeBuffer::commit_read(
     std::size_t count
 ) noexcept {
-    if (!write_open_) {
+    if (!read_open_) {
         return -1;
     }
 

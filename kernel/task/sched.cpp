@@ -26,7 +26,7 @@ static int current_task;
 static struct task idle_task;
 
 static struct task* current_user_task_metadata(void);
-
+static int g_pending_recycle_slot = -1;
 
 extern "C" void task_enter(
     struct trap_frame* frame
@@ -119,6 +119,7 @@ int sched_init(const Sv39PageTable* kernel_root) {
     g_kernel_root = kernel_root;
     g_user_reaper_id = -1;
     current_task = IDLE_TASK_ID;
+    g_pending_recycle_slot = -1;
 
     idle_task.clear_metadata();
     idle_task.state = TASK_READY;
@@ -152,7 +153,7 @@ int task_create(void (*entry)(void)) {
 
     struct task* task = nullptr;
 
-    int task_id = g_task_table.allocate(&task);
+    int task_id = g_task_table.allocate(TASK_KIND_KERNEL, &task);
 
     if (task_id < 0) {
         return -1;
@@ -228,7 +229,7 @@ static int user_creation_parent_id(int& parent_id_out) {
         return -1;
     }
 
-    parent_id_out = parent->task_id;
+    parent_id_out = parent->proc->pid();
     return 0;
 }
 
@@ -356,41 +357,13 @@ TaskPeekResult task_peek_exit(
         return TASK_PEEK_INVALID;
     }
 
-    bool has_matching_child = false;
-    for (int i = 0; i < g_task_table.high_water(); ++i) {
-        const struct task& child = *g_task_table.at(i);
-        if (i == current_task ||
-            child.state == TASK_UNUSED ||
-            child.kind != TASK_KIND_USER ||
-            child.proc == nullptr ||
-            child.proc->parent_id() != parent->task_id ||
-            (requested_id >= 0 && child.task_id != requested_id)) {
-            continue;
-        }
-
-        has_matching_child = true;
-        // A later child may already be DEAD even when this one is still alive.
-        if (child.state != TASK_DEAD) {
-            continue;
-        }
-
-        const TaskExitInfo& info = child.proc->exit_info();
-        if (!child.proc->resources_empty() ||
-            (info.reason != TASK_EXIT_REQUESTED && info.reason != TASK_EXIT_FAULT)) {
-            return TASK_PEEK_INVALID;
-        }
-
-        *matched_id_out = child.task_id;
-        *result_out = info;
-        return TASK_PEEK_FOUND;
-    }
-
-    return has_matching_child ? TASK_PEEK_RUNNING : TASK_PEEK_INVALID;
+    return tinyos::user_task::peek_exit(
+        g_task_table, *parent, requested_id, *result_out, *matched_id_out);
 }
 
 
-int task_reap(int task_id) {
-    if (task_id < 0) {
+int task_reap(int pid) {
+    if (pid < 0) {
         return -1;
     }
 
@@ -399,31 +372,14 @@ int task_reap(int task_id) {
         return -1;
     }
 
-    const int target = g_task_table.find_slot(task_id);
-    if (target < 0 ||
-        target == current_task) {
+    tinyos::Process* process = tinyos::user_task::find_exited_child(g_task_table, *parent, pid);
+    if (process == nullptr) {
         return -1;
     }
-    struct task* target_task = g_task_table.at(target);
-
-    if (target_task->kind != TASK_KIND_USER ||
-        target_task->proc == nullptr ||
-        target_task->proc->parent_id() != parent->task_id ||
-        target_task->state != TASK_DEAD) {
-        return -1;
+    if (process->reset() != 0) {
+        sched_fatal("exited process still owns resources");
     }
-
-    const TaskExitReason reason = target_task->proc->exit_info().reason;
-    if (reason != TASK_EXIT_REQUESTED && reason != TASK_EXIT_FAULT) {
-        return -1;
-    }
-
-    using RecycleResult = tinyos::TaskTable::RecycleResult;
-    const RecycleResult recycle_result = g_task_table.recycle_dead_slot(target);
-    if (recycle_result == RecycleResult::ProcessNotReset) {
-        sched_fatal("dead task still owns resources");
-    }
-    return recycle_result == RecycleResult::Ok ? 0 : -1;
+    return 0;
 }
 struct trap_frame* sched_on_timer(
     struct trap_frame* frame
@@ -521,7 +477,7 @@ int sched_exec_path_args(
         path_address, path_length, argv_address, argc);
 }
 
-int sched_configure_user_reaper(int task_id) {
+int sched_configure_user_reaper(int reaper_pid) {
 
     if (g_user_reaper_id != tinyos::kNoParentId ||
         !is_boot_task_context()) {
@@ -541,7 +497,7 @@ int sched_configure_user_reaper(int task_id) {
         }
     }
 
-    const int slot_index = g_task_table.find_slot(task_id);
+    const int slot_index = g_task_table.find_slot_by_pid(reaper_pid);
     if (slot_index < 0) {
         return -1;
     }
@@ -569,15 +525,14 @@ int sched_configure_user_reaper(int task_id) {
         }
 
         target.proc->set_parent_id(
-            target.task_id == task_id
+            target.proc->pid() == reaper_pid
             ? tinyos::kNoParentId
-            : task_id);
+            : reaper_pid);
     }
 
-    g_user_reaper_id = task_id;
+    g_user_reaper_id = reaper_pid;
     return 0;
 }
-
 
 static struct trap_frame* finish_user_task(
     struct trap_frame* frame,
@@ -588,10 +543,25 @@ static struct trap_frame* finish_user_task(
     if (task == nullptr) {
         return frame;
     }
+    const int exited_slot = current_task;
     tinyos::user_task::finish(
         g_task_table, *task, *frame, g_kernel_root,
         g_user_reaper_id, reason, status);
-    return sched_reschedule(frame);
+    struct trap_frame* next_frame = sched_reschedule(frame);
+    g_pending_recycle_slot = exited_slot;
+    return next_frame;
+}
+
+void sched_recycle_pending_task(void) {
+    if (g_pending_recycle_slot < 0) {
+        return;
+    }
+    using RecycleResult = tinyos::TaskTable::RecycleResult;
+    if (g_task_table.recycle_dead_slot(g_pending_recycle_slot) != RecycleResult::Ok) {
+        sched_fatal("cannot recycle exited task slot");
+    }
+
+    g_pending_recycle_slot = -1;
 }
 
 struct trap_frame* sched_on_exit(

@@ -67,7 +67,7 @@ VirtIO MMIO 块设备 + 单槽块缓存
 | 路径 | 职责 |
 | --- | --- |
 | `kernel/boot/` | 启动入口、PMM/页表初始化、用户程序准备、启动任务 |
-| `kernel/arch/riscv/` | trap、上下文切换、SBI、RISC-V 架构适配 |
+| `kernel/arch/riscv/` | RISC-V 启动入口、内核链接脚本、trap、定时器、上下文切换、SBI 和 Sv39 页表 |
 | `kernel/mm/` | PMM、Sv39、用户内存、用户地址空间、ELF 装载、用户拷贝 |
 | `kernel/task/` | 调度器、任务表、timer、syscall 分发 |
 | `kernel/process/` | Process、内置程序、spawn、FD 所有权 |
@@ -165,7 +165,7 @@ make test CTEST='ctest --verbose'
 ### 4.1 入口顺序
 
 ```text
-kernel/boot/entry.S
+kernel/arch/riscv/entry.S
   -> cpp_runtime_init / BSS 清空 / OpenSBI 参数保存
     -> kernel_main()
       -> boot_console()
@@ -462,9 +462,9 @@ data           : 文件/目录数据扇区
 | `boot_mount_disk` | 同上 | 同上 | 只读磁盘挂载 |
 | `boot_start_user` | 同上 | 同上 | 内置 FS、用户程序、调度器准备 |
 | `boot_start_scheduler` | 同上 | 同上 | 进入调度 |
-| `trap_init` | `include/arch/riscv/trap.h` | `kernel/task/trap.c` | trap 初始化 |
+| `trap_init` | `include/arch/riscv/trap.h` | `kernel/arch/riscv/trap.c` | trap 初始化 |
 | `trap_handler` | 同上 | 同上 | S/U trap 分发 |
-| `syscall_handle` | `include/task/syscall.h` | `kernel/task/syscall.c` | syscall 分发 |
+| `syscall_handle` | `include/task/syscall.h` | `kernel/task/syscall_dispatch.cpp` | 按 `a7` 查调用表并返回应恢复的现场 |
 
 ### 9.2 MM
 
@@ -472,7 +472,7 @@ data           : 文件/目录数据扇区
 | --- | --- | --- |
 | `pmm_init` | `include/mm/pmm.h` | `kernel/mm/pmm.cpp` |
 | `pmm_alloc_page` / `pmm_free_page` / `pmm_available_pages` | 同上 | 同上 |
-| `sv39_create_page_table` | `include/mm/vm.h` | `kernel/mm/vm.cpp` |
+| `sv39_create_page_table` | `include/arch/riscv/vm.h` | `kernel/arch/riscv/vm.cpp` |
 | `sv39_map_page` / `sv39_unmap_page` / `sv39_query_page` | 同上 | 同上 |
 | `sv39_reclaim_empty_tables` | 同上 | 同上 |
 | `user_copy_from` / `user_copy_to` | `include/mm/user_access.h` | `kernel/mm/user_access.cpp` |
@@ -564,10 +564,10 @@ data           : 文件/目录数据扇区
 
 | 症状 | 优先检查 |
 | --- | --- |
-| 启动卡住/无输出 | `kernel/boot/entry.S`、`kernel/boot/main.cpp`、`boot_stages.cpp` |
-| 页表/地址翻译异常 | `kernel/mm/vm.cpp`、`include/mm/vm.h`、`kernel/arch/riscv/vm_arch.c` |
-| 用户 page fault | `kernel/task/trap.c`、`kernel/mm/user_access.cpp`、`user_address_space.cpp` |
-| syscall 不返回/原地循环 | `kernel/arch/riscv/trap_entry.S`、`kernel/task/syscall.c` 的 `sepc += 4` |
+| 启动卡住/无输出 | `kernel/arch/riscv/entry.S`、`kernel/boot/main.cpp`、`boot_stages.cpp` |
+| 页表/地址翻译异常 | `kernel/arch/riscv/vm.cpp`、`include/arch/riscv/vm.h`、`kernel/arch/riscv/vm_arch.c` |
+| 用户 page fault | `kernel/arch/riscv/trap.c`、`kernel/mm/user_access.cpp`、`user_address_space.cpp` |
+| syscall 不返回/原地循环 | `kernel/arch/riscv/trap_entry.S`、`kernel/task/syscall_dispatch.cpp` 的 `sepc += 4` |
 | fork/exec/wait 异常 | `kernel/task/sched.cpp`、`kernel/task/user_task_*.cpp`、`kernel/process/process.cpp` |
 | open/read/close 异常 | `kernel/fs/file_syscall.cpp`、`file_service.cpp`、`open_file.cpp` |
 | shell 重定向异常 | `user/main.c` 的 fork/重定向/exec 分支、`kernel/fs/file_syscall.cpp` |
@@ -583,12 +583,12 @@ data           : 文件/目录数据扇区
 
 ### 添加一个 syscall
 
-1. 在 `include/task/syscall.h` 增加编号和 `SYSCALL_*` 常量；
-2. 在 `kernel/task/syscall.c` 的 switch 中读取 `a0..a4`，写回 `a0`；
-3. 实现放在对应子系统（fs/mm/task/process），不要在 syscall.c 里堆业务；
-4. 在 `user/syscall.S` 和 `user/user_api.h` 增加用户包装；
-5. 加宿主测试；必要时加 QEMU 用户探针；
-6. 更新 `docs_from_riscv/tinyos/README.md` 和对应 BATCH 文档。
+1. 在 `include/task/syscall.h` 增加编号和 `SYSCALL_*` 常量。
+2. 在 `kernel/task/syscall_dispatch.cpp` 的表中注册处理函数。有更大的编号时一并扩展表范围。
+3. 处理函数从 `a0..a4` 取参数，调用对应子系统。普通调用把结果写入 `a0`，可能调度的调用返回应恢复的现场，成功 `exec` 保留新现场。
+4. 在 `user/syscall.S` 和 `user/user_api.h` 增加用户包装。
+5. 加宿主测试，必要时加 QEMU 用户探针。
+6. 更新 `docs_from_riscv/tinyos/README.md` 和对应批次文档。
 
 ### 添加文件类型
 

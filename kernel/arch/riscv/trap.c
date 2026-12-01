@@ -38,6 +38,7 @@ static int is_user_fault(unsigned long code) {
 }
 
 struct trap_frame* trap_handler(struct trap_frame* frame) {
+    sched_recycle_pending_task();
     unsigned long scause =
         frame->scause;
 

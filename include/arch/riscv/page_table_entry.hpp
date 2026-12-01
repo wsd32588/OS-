@@ -2,7 +2,7 @@
 #define TINYOS_PAGE_TABLE_ENTRY_HPP
 
 #include "mm/address.hpp"
-#include "mm/vm.h"
+#include "arch/riscv/vm.h"
 
 class PageTableEntry {
 public:

@@ -10,11 +10,6 @@ typedef struct Sv39PageTable Sv39PageTable;
 typedef struct UserAddressSpace UserAddressSpace;
 
 struct trap_frame;
-typedef enum TaskPeekResult {
-    TASK_PEEK_INVALID = -1,
-    TASK_PEEK_RUNNING = 0,
-    TASK_PEEK_FOUND = 1,
-} TaskPeekResult;
 
 #ifdef __cplusplus
 extern "C" {
@@ -28,7 +23,7 @@ TaskPeekResult task_peek_exit(
     TaskExitInfo* result_out,
     int* matched_id_out
 );
-int task_reap(int task_id);
+int task_reap(int pid);
 
 void task_exit(void);
 
@@ -56,8 +51,11 @@ int sched_exec_path_args(
     uintptr_t argv_address, uint64_t argc
 );
 
-int sched_configure_user_reaper(int task_id);
+void sched_recycle_pending_task(void);
 
+int sched_configure_user_reaper(int reaper_pid);
+
+/* Returns the new process PID on success. */
 int task_create_user(
     uintptr_t entry,
     uintptr_t user_stack_top,

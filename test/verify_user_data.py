@@ -290,12 +290,12 @@ def run_scenario(workspace: Path, scenario: dict) -> None:
     if source.count(anchor) != 1:
         raise ValueError("cannot find unique Makefile all target")
     source = source.replace(anchor, "OBJS += kernel/mm/user_data_probe.o\n\n" + anchor, 1)
-    anchor = "$(LD) -T linker.ld $(OBJS) -o $@"
+    anchor = "$(LD) -T $(KERNEL_LINKER_SCRIPT) $(OBJS) -o $@"
     if source.count(anchor) != 1:
         raise ValueError("cannot find unique kernel link command")
     source = source.replace(anchor, "$(LD) --wrap=user_memory_release --wrap=pmm_free_page "
                             "--wrap=uart_try_getchar "
-                            "-T linker.ld $(OBJS) -o $@", 1)
+                            "-T $(KERNEL_LINKER_SCRIPT) $(OBJS) -o $@", 1)
     makefile.write_text(source)
     build(workspace)
 

@@ -3,12 +3,9 @@
 
 #include "mm/user_address_space.h"
 #include "task/task_exit_info.h"
-#include "fs/file_descriptor_table.hpp"
 
-#include <cstdint>
-#include <span>
 namespace tinyos {
-
+struct Bind;
 inline constexpr int kNoParentId = -1;
 
 class Process {
@@ -34,23 +31,19 @@ public:
 
     bool resources_empty() const noexcept;
     int reset();
+    int pid() const noexcept;
+    void set_pid(int pid) noexcept;
 
-    int open_file(std::span<const char> path, std::uint64_t flags = 0) noexcept;
-    fs::OpenFile* find_open_file(int fd) noexcept;
-    const fs::OpenFile* find_open_file(int fd) const noexcept;
-    int close_file(int fd) noexcept;
-    void close_files() noexcept;
-    int clone_file_descriptors(fs::FileDescriptorTable& output) const noexcept;
-
-    int duplicate_file(int source_fd, int target_fd) noexcept;
-    void adopt_file_descriptors(fs::FileDescriptorTable& source) noexcept;
-    bool files_empty() const noexcept;
+    bool bind_to(Bind* bind) noexcept;
+    Bind* binding() noexcept;
+    const Bind* binding() const noexcept;
 
 private:
-    fs::FileDescriptorTable files_{};
     UserAddressSpace user_space_{};
     TaskExitInfo exit_info_{};
+    Bind* bind_{};
     int parent_id_{kNoParentId};
+    int pid_{-1};
 };
 
 }

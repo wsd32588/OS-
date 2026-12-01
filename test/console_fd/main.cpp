@@ -13,6 +13,7 @@
 #include "fs/file_service.hpp"
 #include "fs/open_file.hpp"
 #include "fs/standard_stream.h"
+#include "process/bind.hpp"
 #include "process/process.hpp"
 #include "runtime/panic.h"
 #include "task/syscall.h"
@@ -96,11 +97,13 @@ class ProcessFixture {
 public:
     static constexpr uintptr_t kSource = 0x40000000;
     static constexpr uintptr_t kDestination = kSource + SV39_PAGE_SIZE;
+    tinyos::Bind bind{};
     tinyos::Process process{};
     unsigned char* source{};
     unsigned char* destination{};
 
     ProcessFixture() {
+        require(process.bind_to(&bind), "bind the fixture process to its descriptor table");
         host_set_satp(0);
         kernel_ = sv39_create_page_table();
         require(kernel_ != nullptr, "allocate a borrowed kernel template root");
@@ -139,7 +142,7 @@ public:
     }
 
     void finish() {
-        process.close_files();
+        bind.close_files();
         require_equal(process.release_address_space(), SV39_OK, "release all owned fixture mappings");
         for (auto* shared : shared_) {
             require_equal(pmm_free_page(shared), 0, "release a borrowed template branch");
@@ -377,7 +380,7 @@ void test_standard_stream_syscall_directions() {
     const PageSnapshot before;
     fs::FileDescriptorTable pending{};
     require_equal(fs::prepare_standard_streams(pending), 0, "user-mode service prepares a complete standard table");
-    fixture.process.adopt_file_descriptors(pending);
+    fixture.bind.adopt_file_descriptors(pending);
     require(pending.empty(), "Process adoption empties the prepared table");
     const std::array<unsigned char, 1> input{'S'};
     supply(input);
@@ -551,7 +554,7 @@ void test_console_read_failure_and_retry() {
     supply({});
     const auto polls = g_capture.reads;
     unsigned char pending_byte = 0xa5;
-    const auto* file = fixture.process.find_open_file(static_cast<int>(fd));
+    const auto* file = fixture.bind.find_open_file(fd);
     require_equal(file->read_current({&pending_byte, 1}), long{SYSCALL_ERR_WOULD_BLOCK},
                   "the console file reports temporarily empty input");
     require_equal(pending_byte, static_cast<unsigned char>(0xa5), "an empty stream leaves output alone");

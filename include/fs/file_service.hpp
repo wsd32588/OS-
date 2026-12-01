@@ -38,6 +38,8 @@ long read_disk_root_entry(
     std::uint64_t index,
     std::span<char> out_name
 ) noexcept;
+
+long open_pipe(FileDescriptorTable& table, int (&out_fd)[2]) noexcept;
 }
 
 #endif

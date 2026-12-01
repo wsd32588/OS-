@@ -7,6 +7,7 @@
 #include "mm/user_address_space.h"
 #include "mm/user_memory.h"
 #include "process/process.hpp"
+#include "process/bind.hpp"
 #include "task/private/task.hpp"
 #include "task/private/task_table.hpp"
 #include "console/console_service.hpp"
@@ -23,7 +24,7 @@ int task_create_user_from_frame(
     fs::FileDescriptorTable& pending_files
 ) {
     task* child = nullptr;
-    const int task_id = table.allocate(&child);
+    const int task_id = table.allocate(TASK_KIND_USER, &child);
     if (task_id < 0) {
         return -1;
     }
@@ -31,16 +32,12 @@ int task_create_user_from_frame(
     *child->context.frame = snapshot;
     child->context.frame->a0 = 0;
 
-    const int slot_index = table.slot_of(child);
-    child->proc = table.process_at(slot_index);
-
     child->proc->adopt(candidate);
-    child->proc->adopt_file_descriptors(pending_files);
+    child->proc->binding()->adopt_file_descriptors(pending_files);
 
-    child->kind = TASK_KIND_USER;
     child->proc->set_parent_id(parent_id);
 
-    return task_id;
+    return child->proc->pid();
 }
 
 int discard_fork_candidate(UserAddressSpace& candidate) {
@@ -90,7 +87,7 @@ int create(
     }
 
     struct task* task = nullptr;
-    int task_id = table.allocate(&task);
+    int task_id = table.allocate(TASK_KIND_USER, &task);
 
     if (task_id < 0) {
         fs::close_all_files(pending_files);
@@ -109,13 +106,10 @@ int create(
      *不把内核 gp 暴露给用户初始上下文
      */
 
-    const int slot_index = table.slot_of(task);
-    task->proc = table.process_at(slot_index);
     task->proc->adopt(source);
-    task->proc->adopt_file_descriptors(pending_files);
-    task->kind = TASK_KIND_USER;
+    task->proc->binding()->adopt_file_descriptors(pending_files);
     task->proc->set_parent_id(parent_id);
-    return task_id;
+    return task->proc->pid();
 }
 
 int fork(TaskTable& table, task& parent, const trap_frame& frame) {
@@ -156,20 +150,20 @@ int fork(TaskTable& table, task& parent, const trap_frame& frame) {
 
     fs::FileDescriptorTable pending_files{};
 
-    if (parent.proc->clone_file_descriptors(pending_files) != 0) {
+    if (parent.proc->binding()->clone_file_descriptors(pending_files) != 0) {
         return discard_fork_candidate(candidate);
     }
 
     asm volatile("fence.i" ::: "memory");
 
-    const int new_id = task_create_user_from_frame(
-        table, snapshot, candidate, parent.task_id, pending_files);
+    const int new_pid = task_create_user_from_frame(
+        table, snapshot, candidate, parent.proc->pid(), pending_files);
 
-    if (new_id < 0) {
+    if (new_pid < 0) {
         fs::close_all_files(pending_files);
         return discard_fork_candidate(candidate);
     }
-    return new_id;
+    return new_pid;
 }
 
 } // namespace tinyos::user_task

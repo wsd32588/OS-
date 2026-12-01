@@ -30,6 +30,8 @@ long syscall_write_fd(
 ) noexcept;
 
 long syscall_dup2(Process& process, long source_fd, long target_fd) noexcept;
+
+long syscall_pipe(Process& process, uintptr_t fd_address) noexcept;
 }
 
 #endif

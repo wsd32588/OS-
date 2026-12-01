@@ -2,7 +2,7 @@
 
 #include <span>
 #include "mm/address.hpp"
-#include "mm/vm.h"
+#include "arch/riscv/vm.h"
 
 namespace tinyos {
 int copy_readable_user (

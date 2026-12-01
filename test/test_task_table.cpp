@@ -84,7 +84,7 @@ void test_five_slots_rebuild_500_rounds() {
         }
         require_equal(table.high_water(), capacity, "full table retains the five-slot high water");
         task* unchanged = batch[0].execution;
-        require_equal(table.allocate(&unchanged), -1, "sixth allocation rejects a full table");
+        require_equal(table.allocate(TASK_KIND_KERNEL, &unchanged), -1, "sixth allocation rejects a full table");
         require(unchanged == batch[0].execution, "failed allocation preserves its output");
 
         for (int slot = 0; slot < capacity; ++slot) {
@@ -129,6 +129,32 @@ void test_reuse_smallest_interior_hole() {
                       "other live identities survive neighboring recycling");
     }
 }
+
+void test_pid_lookup_and_recycle() {
+    TaskFactory factory;
+    auto& table = factory.table();
+    task* kernel = nullptr;
+    require_equal(table.allocate(TASK_KIND_KERNEL, &kernel), 0, "allocate kernel task zero");
+    require_equal(table.find_slot_by_pid(0), -1, "kernel task zero has no user PID");
+
+    const TestTask child = factory.create(77, 1);
+    constexpr int pid = 73;
+    child.process->set_pid(pid);
+    require_equal(child.process, table.process_at(0), "find the process failed");
+    require_equal(table.find_slot_by_pid(pid), child.slot, "find the process by its own PID");
+    require_equal(table.find_slot_by_pid(child.id), -1, "task ID cannot match a different PID");
+
+    factory.finish(child, 0);
+    require_equal(table.find_slot_by_pid(pid), child.slot, "dead process keeps PID until reaped");
+    factory.reap(child);
+    require_equal(child.process->pid(), -1, "reap clears the process in its own slot");
+    require_equal(table.find_slot_by_pid(pid), -1, "reaped PID no longer resolves");
+
+    const TestTask replacement = factory.create(77, 2);
+    require_equal(replacement.slot, child.slot, "allocate the recycled slot");
+    require_equal(table.find_slot_by_pid(replacement.process->pid()), replacement.slot,
+                  "new PID resolves to the recycled slot");
+}
 } // namespace
 
 int test_task_table() {
@@ -138,6 +164,10 @@ int test_task_table() {
     }
     if (!run_case("task table: interior holes reuse the smallest slot with fresh IDs",
                   test_reuse_smallest_interior_hole)) {
+        return -1;
+    }
+    if (!run_case("task table: PID lookup uses process identity and clears it on reap",
+                  test_pid_lookup_and_recycle)) {
         return -1;
     }
     return 0;
