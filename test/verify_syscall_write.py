@@ -85,7 +85,7 @@ user_image_end:
 
 
 def copy_project(destination: Path) -> None:
-    for name in ("include", "kernel", "drivers", "user", "lib"):
+    for name in ("mk", "freestanding", "include", "kernel", "user", "lib"):
         shutil.copytree(
             REPO / name,
             destination / name,
@@ -94,9 +94,9 @@ def copy_project(destination: Path) -> None:
     shutil.copy2(REPO / "Makefile", destination / "Makefile")
 
 
-def build(workspace: Path) -> None:
+def build(workspace: Path, *make_args: str) -> None:
     result = subprocess.run(
-        ["make", "-j4"],
+        ["make", "-j4", *make_args],
         cwd=workspace,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -116,7 +116,7 @@ def run_qemu(workspace: Path, timeout: float = 8.0) -> bytes:
             "-m", "128M",
             "-nographic",
             "-bios", "default",
-            "-kernel", "kernel.elf",
+            "-kernel", "build/kernel.elf",
         ],
         cwd=workspace,
         stdin=subprocess.DEVNULL,

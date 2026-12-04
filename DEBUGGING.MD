@@ -37,7 +37,7 @@ make debug
 
 ```sh
 cd /home/asus/tinyos
-gdb-multiarch kernel.elf
+gdb-multiarch build/kernel.elf
 ```
 
 在 GDB 中执行：
@@ -49,7 +49,7 @@ break task_yield
 continue
 ```
 
-`kernel.elf` 带有调试符号，因此可以直接用函数名和源码行设置断点。
+`build/kernel.elf` 带有调试符号，因此可以直接用函数名和源码行设置断点。
 
 ## 4. 查看断点现场
 

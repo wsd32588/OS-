@@ -25,7 +25,7 @@
 
 ## 当前状态
 
-第七章 [B58 单管道](tinyos/BATCH58_SHELL_PIPE.md) 已完成固定 P0 和三题归档。连续六次管道和两个子进程的收集均已复验。接下来确定本章信号范围。第七章收尾后再按[工程迁移方案](tinyos/POST_CH7_MIGRATION.md)整理构建、用户程序、公共接口及内存与任务模块。
+第七章 [B58 单管道](tinyos/BATCH58_SHELL_PIPE.md) 已完成固定 P0 和三题归档。连续六次管道和两个子进程的收集均已复验。TinyOS 第七章在 B58 收尾。章后构建迁移和用户程序归位已通过验收。下一阶段沿 FD read 整理系统调用入口，再推进内存与任务模块。 [工程迁移方案](tinyos/POST_CH7_MIGRATION.md)
 
 第八章已用正式 syscall 25 验证同进程线程创建、共享 FD 和栈复用。[BATCH55](tinyos/BATCH55_WAITTID.md#固定-p0-结果) 的非阻塞 `waittid` 通过固定 P0，旧任务槽复用后仍可按原 TID 收集结果。三道理解题已归档。
 

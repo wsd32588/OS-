@@ -73,7 +73,7 @@ VirtIO MMIO 块设备 + 单槽块缓存
 | `kernel/process/` | Process、内置程序、spawn、FD 所有权 |
 | `kernel/fs/` | 内置文件系统、OpenFile、FD 表、文件服务、文件 syscall |
 | `kernel/console/` | 控制台设备、输入队列、用户控制台服务 |
-| `kernel/drivers/` | VirtIO block 驱动 |
+| `kernel/drivers/` | UART 和 VirtIO block 驱动 |
 | `kernel/storage/` | block cache、superblock、inode、目录、bitmap、磁盘文件 |
 | `kernel/user/` | 用户 ELF 镜像、用户入口、用户 ELF 解析 |
 | `include/` | 公共/内部接口头文件 |
@@ -101,7 +101,7 @@ VirtIO MMIO 块设备 + 单槽块缓存
 
 ### 3.2 生成宏
 
-`build/kernel_config.h` 由 Makefile 生成：
+`build/generated/kernel_config.h` 由 Makefile 生成：
 
 ```c
 #define TINYOS_KERNEL_TRACE 0
@@ -133,8 +133,8 @@ DISK_FS=0，QEMU_DISK_IMAGE 有路径：
 
 | 命令 | 作用 |
 | --- | --- |
-| `make` / `make all` | 构建 `kernel.elf` |
-| `make user` | 构建 `user/build/demo.bin`、`worker.elf` |
+| `make` / `make all` | 构建 `build/kernel.elf` |
+| `make user` | 构建 `build/user/` 下的 demo、worker、matvec 镜像 |
 | `make qemu` | 启动 QEMU；可选 `QEMU_DISK_IMAGE` |
 | `make debug` | QEMU gdbstub，端口 `127.0.0.1:2600` |
 | `make test` | 宿主 CMake/CTest 测试 |
@@ -210,8 +210,8 @@ kernel/arch/riscv/entry.S
 ## 5. 运行时模块关系
 
 ```text
-用户程序 user/main.c, user/worker.c
-  -> user_api.h / syscall.S
+用户程序 user/shell/main.c, user/worker/main.c, user/matvec/main.c
+  -> user/runtime/user_api.h / user/runtime/syscall.S
     -> ecall
       -> kernel/arch/riscv/trap_entry.S
         -> trap_handler()
@@ -494,7 +494,7 @@ data           : 文件/目录数据扇区
 | `sched_open_file` / `read_file` / `close_file` / `write_file` / `duplicate_file` | 同上 | 同上 |
 | `TaskTable::allocate` / `recycle_dead_slot` | `include/task/private/task_table.hpp` | `kernel/task/task_table.cpp` |
 | `Process::open_file` / `find_open_file` / `close_file` / `duplicate_file` | `include/process/process.hpp` | `kernel/process/process.cpp` |
-| `user_task::create` / `fork` / `exec` / `finish` | `include/task/private/user_task.hpp` | `kernel/task/user_task_*.cpp` |
+| `user_task::create` / `fork` / `exec` / `finish` | `include/task/private/user_task.hpp` | `kernel/task/user/user_task_*.cpp` |
 | `configure_builtin_programs` / `prepare_builtin_user_space` | `include/process/builtin_program.hpp` | `kernel/process/builtin_program.cpp` |
 | `process_spawn_builtin` | `include/process/spawn.h` | `kernel/process/spawn.cpp` |
 
@@ -520,7 +520,7 @@ data           : 文件/目录数据扇区
 
 | 函数/对象 | 头文件 | 实现 |
 | --- | --- | --- |
-| `uart_putchar` / `uart_puts` / `uart_put_hex` / `uart_try_getchar` | `include/drivers/uart.h` | `drivers/uart.c` |
+| `uart_putchar` / `uart_puts` / `uart_put_hex` / `uart_try_getchar` | `include/drivers/uart.h` | `kernel/drivers/uart.c` |
 | `virtio_block_init` / `read` / `write` | `include/drivers/virtio_block.hpp` | `kernel/drivers/virtio_block.cpp` |
 | `configure_console` | `include/console/console_service.hpp` | `kernel/console/console_service.cpp` |
 | `console_user_io_enabled` / `console_ready` | 同上 | 同上 |
@@ -546,7 +546,7 @@ data           : 文件/目录数据扇区
 
 | 函数 | 头文件 | syscall |
 | --- | --- | --- |
-| `user_write` | `user/user_api.h` | `WRITE` |
+| `user_write` | `user/runtime/user_api.h` | `WRITE` |
 | `user_putchar` | 同上 | `PUTCHAR` |
 | `user_yield` / `user_sleep` / `user_get_time` | 同上 | `YIELD/SLEEP/GET_TIME` |
 | `user_reap` / `user_waitpid` | 同上 | `REAP/WAITPID` |
@@ -568,12 +568,12 @@ data           : 文件/目录数据扇区
 | 页表/地址翻译异常 | `kernel/arch/riscv/vm.cpp`、`include/arch/riscv/vm.h`、`kernel/arch/riscv/vm_arch.c` |
 | 用户 page fault | `kernel/arch/riscv/trap.c`、`kernel/mm/user_access.cpp`、`user_address_space.cpp` |
 | syscall 不返回/原地循环 | `kernel/arch/riscv/trap_entry.S`、`kernel/task/syscall_dispatch.cpp` 的 `sepc += 4` |
-| fork/exec/wait 异常 | `kernel/task/sched.cpp`、`kernel/task/user_task_*.cpp`、`kernel/process/process.cpp` |
+| fork/exec/wait 异常 | `kernel/task/sched.cpp`、`kernel/task/user/user_task_*.cpp`、`kernel/process/process.cpp` |
 | open/read/close 异常 | `kernel/fs/file_syscall.cpp`、`file_service.cpp`、`open_file.cpp` |
-| shell 重定向异常 | `user/main.c` 的 fork/重定向/exec 分支、`kernel/fs/file_syscall.cpp` |
+| shell 重定向异常 | `user/shell/execute.c` 的 fork/重定向/exec 分支、`kernel/fs/file_syscall.cpp` |
 | 磁盘挂载失败 | `boot_mount_disk()`、`drivers/virtio_block.cpp`、`storage/block_cache.cpp`、`superblock.cpp` |
 | 磁盘读文件异常 | `storage/disk_directory.cpp`、`disk_inode.cpp`、`disk_file.cpp`、`block_cache.cpp` |
-| QEMU 挂盘但内核不识别 | `Makefile` 的 `DISK_FS/QEMU_DISK_IMAGE`、`build/kernel_config.h`、启动日志 `[disk]` |
+| QEMU 挂盘但内核不识别 | `Makefile` 的 `DISK_FS/QEMU_DISK_IMAGE`、`build/generated/kernel_config.h`、启动日志 `[disk]` |
 | 宿主测试失败 | 先看对应 `test/test_*.cpp`，再看批次文档的 P0 表 |
 | 进程回归失败 | `test/verify_process_regression.py` 和对应 BATCH 文档 |
 
@@ -586,7 +586,7 @@ data           : 文件/目录数据扇区
 1. 在 `include/task/syscall.h` 增加编号和 `SYSCALL_*` 常量。
 2. 在 `kernel/task/syscall_dispatch.cpp` 的表中注册处理函数。有更大的编号时一并扩展表范围。
 3. 处理函数从 `a0..a4` 取参数，调用对应子系统。普通调用把结果写入 `a0`，可能调度的调用返回应恢复的现场，成功 `exec` 保留新现场。
-4. 在 `user/syscall.S` 和 `user/user_api.h` 增加用户包装。
+4. 在 `user/runtime/syscall.S` 和 `user/runtime/user_api.h` 增加用户包装。
 5. 加宿主测试，必要时加 QEMU 用户探针。
 6. 更新 `docs_from_riscv/tinyos/README.md` 和对应批次文档。
 

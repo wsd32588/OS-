@@ -3,7 +3,8 @@
     "files.associations": {
         "*.h": "c"
     },
-    "cmake.sourceDirectory": "/home/asus/tinyos/test",
+    "cmake.sourceDirectory": "${workspaceFolder}/test",
+    "cmake.buildDirectory": "${workspaceFolder}/build/host",
     "rust-analyzer.linkedProjects": [
         "experiments/rcore-learning/os/Cargo.toml",
         "experiments/rcore-learning/user/Cargo.toml"

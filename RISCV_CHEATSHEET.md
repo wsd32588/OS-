@@ -120,7 +120,7 @@ RV64 的 `addw/subw/sllw/srlw/sraw` 只计算低 32 位，再把 bit 31 符号�
 
 - 大多数 I-type 立即数只有 12 位并进行符号扩展。
 - `li rd, large_constant` 是伪指令，可能展开成多条指令。
-- 不确定展开结果时用 `riscv64-linux-gnu-objdump -d kernel.elf` 检查。
+- 不确定展开结果时用 `riscv64-linux-gnu-objdump -d build/kernel.elf` 检查。
 
 当前项目启用了 M 扩展，常用乘除法指令包括：
 
@@ -723,15 +723,15 @@ fence.i
 make -B
 
 # 看 ELF program headers 与 R/W/X 权限
-riscv64-linux-gnu-readelf -lW kernel.elf
+riscv64-linux-gnu-readelf -lW build/kernel.elf
 
 # 看 section、符号和地址
-riscv64-linux-gnu-readelf -SW kernel.elf
-riscv64-linux-gnu-nm -n kernel.elf
+riscv64-linux-gnu-readelf -SW build/kernel.elf
+riscv64-linux-gnu-nm -n build/kernel.elf
 
 # 看最终实体指令；验证伪指令展开和地址
-riscv64-linux-gnu-objdump -d kernel.elf
-riscv64-linux-gnu-objdump -dS kernel.elf
+riscv64-linux-gnu-objdump -d build/kernel.elf
+riscv64-linux-gnu-objdump -dS build/kernel.elf
 
 # 限时 QEMU 集成验证
 timeout 8s make qemu

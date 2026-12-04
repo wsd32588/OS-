@@ -1,10 +1,10 @@
 # 第七章之后的工程迁移方案
 
-2026-12-04 制定。当前顺序是完成第七章、取得可复跑的基线，再按下表迁移。下文的目录和接口是建议落点。当前实现仍以源码及各批验收记录为准。第一版继续以第九章 I/O 和 S1 对象边界为终点。 [总路线](../TINYOS_EVOLUTION.md) · [对象模型](OBJECT_MODEL_MIGRATION.md)
+2026-12-04 制定。作者确定 B58 为 TinyOS 第七章终点。单管道验收作为迁移基线，构建与用户程序归位已验收，下一阶段从 FD read 的系统调用入口开始。下文的目录和接口是建议落点。当前实现仍以源码及各批验收记录为准。第一版继续以第九章 I/O 和 S1 对象边界为终点。 [总路线](../TINYOS_EVOLUTION.md) · [对象模型](OBJECT_MODEL_MIGRATION.md)
 
 | 阶段 | 改动边界 | 作者能直接观察到的结果 |
 | --- | --- | --- |
-| 0 · 第七章收尾 | 在现有布局完成 B58，梳理信号范围 | 一条管道能连续运行，回到提示符，原重定向继续可用 |
+| 0 · 第七章收尾 | 在原布局完成 B58，并保留单管道串口基线 | 一条管道能连续运行，回到提示符，原重定向继续可用 |
 | 1 · 构建 | 分离产物，拆 Make 规则，同步构建消费者 | 浏览源码无需 clean；新增 shell 源文件只登记一次 |
 | 2 · 用户程序 | 先迁位置，再拆 shell 和命令表 | 找命令实现有固定位置，新增内置命令无需改主循环 |
 | 3 · 对外接口 | 用 FD read 打通一次分派，再推广 | 沿一个编号能直接找到处理入口和对应操作 |
@@ -20,7 +20,7 @@
 
 B53 已有字节流，B54 已有管道 FD。B58 继续使用现有用户程序、编译规则和内核 ABI。作者在现有 shell 里完成语法检查、左右子进程的端点绑定、失败报告、按 PID 收集，并补 worker 的暂空、短写和重试。协作者按已发布的 P0 在 QEMU 复验，保留每条实际输入、输出、提示符和失败路径，核对两个孩子的退出记录；复跑构建、宿主测试和进程回归，归档三道理解题。后面迁移 shell 时用同一组输入做前后对照。 [B58 任务与验收](BATCH58_SHELL_PIPE.md)
 
-第七章还列有信号主题。B58 完成后，沿“谁发给哪个进程、何时递达、线程和进程如何退出、父进程收集什么”梳理一次，记录作者选择的本章实现范围。选入的行为单独验收；决定后置的部分记回路线图。以这个范围确认第七章收尾，再启动阶段 1。
+本项目第七章以 B58 单管道收尾。信号机制留作后续独立议题。
 
 ## 1. 构建产物与 Make 入口
 
@@ -39,29 +39,76 @@ B53 已有字节流，B54 已有管道 FD。B58 继续使用现有用户程序�
 
 **验收。** 在独立目录从源码全建；原样再建一次，无多余的编译和链接。修改一个用户私有头，核对依赖它的对象、对应镜像和内核嵌入链确实重建。切换 `CONSOLE_MODE` 和设备配置，确认镜像使用正确配置；核验新树构建后源码目录里无新增 `.o/.d`。运行宿主测试、进程回归、单管道和旧重定向，检查编译数据库包含交叉及宿主命令。现有旧产物先盘点，清理单独进行；开发者浏览源码不再依赖反复全量清理。
 
+### 阶段 1 验收（2026-12-04）
+
+根 Makefile 保留日常入口。`mk/config.mk` 校验选项，`mk/build.mk` 定义输出路径，`mk/toolchain.mk` 和 `mk/compile.mk` 管理工具链与编译规则。内核源清单接入已有的 mm、task、user、drivers 子清单。任务创建、执行与退出实现来自 `kernel/task/user/`，UART 来自 `kernel/drivers/`。用户镜像的对象按程序在一处登记。生成的配置头是 `build/generated/kernel_config.h`。 [内核清单](../../kernel/kernel.mk) · [用户清单](../../user/user.mk)
+
+- 在无旧产物的副本中完整构建。再次构建没有编译或链接。触碰 `user/matmul_demo.h` 后，仅两个直接依赖的用户对象、worker ELF、嵌入对象和内核 ELF 更新。用户控制台、内核调试台、块探针及磁盘配置切换通过，源码目录没有生成对象或依赖文件。 [增量与配置记录](../../.cache/stage1-final-ikcaxudj/incremental.txt)
+- QEMU 在同一 shell 中逐条比对 B58 的 22 条命令，覆盖连续六次管道与原输入重定向。延迟左孩子的副本再次观察到右孩子先读空，父进程收集两个孩子后返回提示符。 [串口](../../.cache/stage1-final-ikcaxudj/regular-serial.log) · [延迟写入](../../.cache/stage1-final-ikcaxudj/delayed-serial.log)
+- 4 项宿主测试、进程回归、500 轮任务槽压力均通过。迁移前 `make test-qemu` 停在已经移走的 boot 源码。两个隔离探针现在覆盖 ELF 装载的 11 个失败点以及任务槽满后的候选地址空间回收，均已通过。 [进程回归](../../.cache/process-regression/20261204-221614-5/results.json) · [槽位压力](../../.cache/task-table-stress/20261204-221614-3/results.json) · [探针入口](../../test/README.md)
+- `make compdb` 生成的根编译数据库包含 60 条交叉命令和 56 条宿主命令。Make、架构工具和编辑器从同一构建树取产物，调试内核使用 `build/kernel.elf`。 [调试入口](../../DEBUGGING.MD)
+
 ## 2. 用户程序和 shell
 
-建议沿用现有顶层 `user/`，用程序名区分源码。按三小步推进：先迁目录并跑同一套串口用例；再给用户程序接通 C++ 编译、拆职责；最后接命令表。每一步都能单独检查。
+顶层 `user/` 按程序组织源码。shell 已完成职责提取、内置命令表、前台诊断和入口归位。worker、matvec 和共享用户运行时已归入各自目录。
 
 | 现有来源 | 建议落点及职责 |
 | --- | --- |
-| `user/main.c` 的读行、提示符和 CR/LF 状态 | `user/shell/main.cpp`，读取一行、执行、根据结果继续或退出 |
-| 分词、参数数目、内置与管道组合的语法边界 | `user/shell/parser.cpp` 产出命令、参数视图和重定向；视图借用本行缓冲区。执行前完成验证 |
-| `exit`、`ls /disk` 和名字查找 | `user/shell/command.cpp` 持有常量命令表及处理函数。执行和管道合法性检查共用一次定义；新增内置命令只增加入口和表项 |
-| 单命令、重定向、管道和收集 | `user/shell/execute.cpp` 持有 fork 后的角色、FD 和 PID，复用子进程 exec、清理及等待代码 |
-| worker、矩阵示例、共享用户 ABI | 源码按 `user/worker/`、`user/matvec/` 和 `user/runtime/` 归类。共享计算代码按真实链接关系登记；用户态 syscall 包装、启动和链接脚本由运行时提供 |
+| shell 入口、提示符与 CR/LF 状态 | `user/shell/main.c` 串起命令循环，`user/shell/input.c` 读取一行并处理回显 |
+| 分词、参数数目、内置与管道组合的语法边界 | `user/shell/parser.c` 产出命令、参数视图和重定向；视图借用本行缓冲区。执行前完成验证 |
+| `exit`、`ls /disk` 和名字查找 | `user/shell/command.c` 持有常量命令表及处理函数。执行和管道合法性检查共用一次定义；新增内置命令只增加入口和表项 |
+| 单命令、重定向、管道和收集 | `user/shell/execute.c` 持有 fork 后的角色、FD 和 PID，复用子进程 exec、清理及等待代码 |
+| worker 与矩阵演示 | `user/worker/main.c` 提供内置 worker，`user/worker/matmul_demo.c` 提供矩阵乘矩阵演示 |
+| matvec | `user/matvec/main.c` 提供磁盘用户程序，`user/matvec/matvec.c` 由此程序和宿主测试共同编译 |
+| 共享用户 ABI | `user/runtime/` 持有用户 ABI 头、syscall 包装、启动汇编和链接脚本 |
 
-保留现有 `_start`、参数寄存器、链接布局及用户程序路径。给汇编入口和 C 库声明提供正确的 C 链接，检查禁异常、禁 RTTI 和静态初始化的 freestanding 约束。用 `nm -u` 检查未解析符号，用 `readelf -lW` 和链接脚本核对入口、权限及一页代码限制。搬目录时一并更新进程、压力等夹具对用户入口的替换；运行原来的 C 夹具和正式 C++ shell 两条路径。 [用户入口](../../user/start.S) · [链接约束](../../user/user.ld) · [程序替换点](../../test/verify_process_regression.py)
+保留现有 `_start`、参数寄存器、链接布局及用户程序路径。引入用户态 C++ 编译时，给汇编入口和 C 库声明提供正确的 C 链接，检查禁异常、禁 RTTI 和静态初始化的 freestanding 约束。用 `nm -u` 检查未解析符号，用 `readelf -lW` 和链接脚本核对入口、权限及一页代码限制。搬目录时一并更新进程、压力等夹具对用户入口的替换；运行替换入口的夹具和正式 shell 两条路径。 [用户入口](../../user/runtime/start.S) · [链接约束](../../user/runtime/user.ld) · [程序替换点](../../test/verify_process_regression.py)
 
 **验收。** `exit extra` 拒绝后可继续输入，`exit` 正常退出；有盘时 `ls /disk` 与基线一致。普通命令、旧重定向、合法管道、空右侧、exec 失败、失败后的下一条命令，输出和状态均与第七章收尾记录对照。解析测试直接给字符缓冲区，执行测试在真实 QEMU 观察。
+
+### shell 函数提取（2026-12-04）
+
+作者选择先按调用职责提取 shell 函数。`user/main.c` 保留入口、提示符与内置命令分派。`user/shell/input.c` 读行并处理 CRLF 和回显，`parser.c` 检查分词、管道与重定向语法，`execute.c` 负责 fork、重绑定 FD、exec 和按 PID 收集。解析结果借用本行的缓冲区，解析阶段完成语法检查后才创建管道或子进程。替换 `main.c` 的回归夹具用 `USER_SHELL_OBJS=` 选择独立入口。 [当前 shell 入口](../../user/shell/main.c) · [函数接口](../../user/shell/shell.h)
+
+隔离 QEMU 通过 B58 的 22 条串口用例、7 条输入边界用例和延迟写入探针。挂盘复测 `ls /disk`、CRLF、普通外部命令与 `exit`。正式 shell ELF 入口为 `0x40000000`，RX 段 3717 字节，未发现未解析符号。 [串口回归](../../.cache/shell-extraction-c5cw1pv7/regular-serial.log) · [挂盘串口](../../.cache/shell-extraction-c5cw1pv7/disk-serial.log)
+
+4 项宿主测试、两个 QEMU 回滚探针、进程回归与 500 轮任务槽压力均通过。 [进程回归](../../.cache/process-regression/20261204-223407-4/results.json) · [槽位压力](../../.cache/task-table-stress/20261204-223442-45/results.json)
+
+### 内置命令表与前台进程诊断（2026-12-04）
+
+`user/shell/command.c` 将 `exit` 和 `ls` 的名字与处理函数放在一张表里。解析器保存选中的表项，执行入口按表项调用，管道的内置命令检查使用同一次查找规则。`user/shell/execute.c` 在一条前台命令内保存各子进程的命令名、PID 和管道位置。在启动失败处报告具体操作，父 shell 收集后报告非零退出状态或用户态异常。子进程启动诊断与父进程退出报告分别提供步骤和 PID。
+
+QEMU 复跑 B58 串口用例、挂盘 `ls /disk`、错误参数后的正常 `exit` 和延迟写入。专项验证同名左右进程以不同 PID 返回 23、非法指令报告 `scause=2`、输入文件打开失败，及第二次 fork 失败后执行下一条管道。4 项宿主测试、两个 QEMU 回滚探针、进程回归和 500 轮槽位压力通过。为满足一页代码段约束，`user/shell/` 的对象使用 `-Os`，默认 shell ELF 的 RX 段实测 3536 字节。 [子进程诊断](../../.cache/shell-commands-k6p4mq_6/diagnostics-serial.log) · [第二次 fork 失败](../../.cache/shell-commands-k6p4mq_6/fork-fail-serial.log)
+
+### shell 入口归位（2026-12-04）
+
+`user/shell/main.c` 与读行、解析、内置命令和执行模块同目录。Make 从 `build/user/shell/main.o` 链接 demo ELF。进程回归、任务槽压力和 QEMU 回滚夹具在隔离副本中替换新入口，并通过 `USER_SHELL_OBJS=` 链接各自的负载。shell 入口继续使用常规用户态编译参数，四个功能模块继续使用 `-Os`。 [shell 入口](../../user/shell/main.c) · [镜像清单](../../user/user.mk)
+
+迁移前后 `build/user/demo.bin` 的 SHA-256 一致。QEMU 串口回归覆盖 B58、挂盘 `ls /disk`、`exit`、延迟写入、进程诊断和第二次 fork 失败。另通过 4 项宿主测试、进程回归、两个 QEMU 回滚探针及 500 轮任务槽压力。 [串口回归](../../.cache/shell-entry-move-d1u1ubny/regular-serial.log) · [挂盘串口](../../.cache/shell-entry-move-d1u1ubny/disk-serial.log) · [进程回归](../../.cache/process-regression/20261204-231039-4/results.json) · [槽位压力](../../.cache/task-table-stress/20261204-231040-45/results.json)
+
+### worker 与 matvec 归位（2026-12-04）
+
+`user/worker/` 放内置程序入口和 `matmul_demo`，`user/matvec/` 放磁盘程序入口和矩阵乘向量实现。Make 按程序登记对象，宿主测试直接编译归位后的矩阵乘向量实现，进程夹具在隔离副本中替换 `user/worker/main.c`。 [用户镜像清单](../../user/user.mk) · [宿主测试入口](../../test/CMakeLists.txt)
+
+`make user matvec-disk` 成功，重复构建无需重新编译。两个 ELF 的平坦二进制逐字节匹配迁移前的结果，均无未解析符号。QEMU 执行 `/disk/matvec` 得到 9 与 21，`/bin/worker --matmul` 的四行结果与原验收逐字节一致。B58 串口、挂盘、异常诊断、4 项宿主测试和进程回归通过。 [矩阵演示串口](../../.cache/user-program-layout-wbf0rj63/disk-serial.log) · [进程回归](../../.cache/process-regression/20261204-231508-4/results.json)
+
+### 共享用户运行时归位（2026-12-04）
+
+`user/runtime/` 归集 `start.S`、`syscall.S`、`user.ld` 和 `user_api.h`。三份 ELF 由同一个脚本链接，并共用两个运行时对象。用户态编译规则提供运行时头文件搜索路径，程序和测试夹具仍通过 `#include "user_api.h"` 使用 ABI。 [运行时清单](../../user/user.mk) · [用户态编译参数](../../mk/toolchain.mk)
+
+比较迁移前后的 demo、worker、matvec。三个可装载映像的平坦载荷、入口和 `PT_LOAD` 的地址、大小、对齐及权限一致，均无未解析符号。空树起建后，原样再建无需重新编译。QEMU 通过 B58 串口、启动失败诊断、挂盘执行 `/disk/matvec` 和 worker 矩阵演示。4 项宿主测试、进程回归、两个回滚探针及 500 轮任务槽压力通过。阶段 2 完成。 [ELF 核对](../../.cache/user-runtime-layout-ivz367sj/demo-after.readelf) · [挂盘串口](../../.cache/user-runtime-layout-ivz367sj/disk-serial.log) · [进程回归](../../.cache/process-regression/20261204-233004-4/results.json) · [压力测试](../../.cache/task-table-stress/20261204-233004-45/results.json)
 
 ## 3. syscall 和 service 的统一接口
 
 按调用者提供两组可发现的公共接口。分派器可包含 `include/syscall/handlers.hpp` 汇集各域的入口声明；内核调用方按需包含 `include/services/files.hpp`、`include/services/console.hpp`。实现及状态由领域模块持有。公共头优先暴露操作签名、借用期和返回协议；文件池、挂载缓存、私有任务表放在实现侧。只需要重新导出声明时由头文件聚合，运行时直接调用原实现。
 
-**先走一趟 FD read。** 现状是总表按 `a7` 选择公共文件 handler，调度入口校验当前任务，文件分派再次按 `a7` 选择 READ。目标是总表直接登记 read 的适配入口，入口复用调用者校验、从现场解出参数，调用接收 `Process&`、FD、用户地址和长度的操作。资源链仍为当前任务 → Process → Bind → OpenFile。先取数，向用户页表复制成功后才提交偏移或管道队首。用同一条 FD read 检查成功、暂空、EOF、坏用户地址后重试。检查用户态 syscall 编号、寄存器和返回值兼容。 [总表](../../kernel/task/syscall_dispatch.cpp) · [文件读取](../../kernel/fs/file_syscall.cpp) · [服务状态](../../kernel/fs/file_service.cpp)
+**FD read 样板通过（2026-12-05）。** syscall 表将 16 号直接登记给 `handle_read_fd()`。该入口从现场取 FD、用户地址、长度，通过 `sched_read_fd()` 校验调用者并调用 `tinyos::fs::syscall_read()`。旧文件分派已移除 READ 分支。首次接线仍调用旧分派，QEMU 复现 shell 首次读 stdin 返回错误。移除该调用后，内核构建、4 项宿主测试、进程回归、B58 管道和挂盘用例均通过。 [总表](../../kernel/task/syscall_dispatch.cpp#L258) · [调度入口](../../kernel/task/sched.cpp#L443) · [首次串口](../../.cache/fd-read-review-8978axes/baseline-serial.log)
 
-样板通过后，逐个迁 open、close、dup2、write、pipe 等文件入口，最后移除已经没有调用者的二次分派。服务接口单独沿两条路径验收：内核 exec 读磁盘 ELF，启动代码准备标准流。同步调用可用编译期适配器复用相同的调用者校验及结果写回；yield、阻塞等待和成功 exec 各自保有切换现场、重试指令或安装新现场的返回协议。运行文件 FD 宿主测试、坏指针复制、pipe 写回失败回收、B55–B57 阻塞/唤醒及进程回归。
+隔离 QEMU 的用户程序通过 16 号 syscall 读取管道。写端仍开着且队列空时返回 `-2`，向坏地址写回时返回 `-1`。随后改用有效地址仍读到原先的字节，说明失败没有推进队首。最后关闭写端，读空返回 `0`。 [专项串口](../../.cache/fd-read-final-lcozib03/pipe-status-serial.log) · [进程回归](../../.cache/process-regression/20261205-012417-54/results.json)
+
+**OPEN 与 OPEN_FLAGS 已迁（2026-12-05）。** 总表分别登记 `handle_open_fd<false>` 和 `handle_open_fd<true>`，经 `sched_open_fd()` 复用调用者校验与 `tinyos::fs::syscall_open_file()`。15 号传 flags 0，22 号读取 `a2`，旧文件 switch 移除两个 OPEN 分支。QEMU 在可写磁盘副本中验证创建、写入及只读打开后读回，并核对普通 OPEN 忽略非零 `a2`，OPEN_FLAGS 拒绝非法 flags 和坏路径地址。构建、4 项宿主测试、进程回归和 B58 串口通过。 [调度入口](../../kernel/task/sched.cpp#L430) · [OPEN 专项串口](../../.cache/fd-open-dispatch-64baexhv/probe-serial.log) · [进程回归](../../.cache/process-regression/20261205-012806-91/results.json)
+
+后续逐个迁 close、dup2、write、pipe 等文件入口，最后移除已经没有调用者的二次分派。服务接口单独沿两条路径验收：内核 exec 读磁盘 ELF，启动代码准备标准流。同步调用可用编译期适配器复用相同的调用者校验及结果写回；yield、阻塞等待和成功 exec 各自保有切换现场、重试指令或安装新现场的返回协议。运行文件 FD 宿主测试、坏指针复制、pipe 写回失败回收、B55–B57 阻塞/唤醒及进程回归。
 
 ## 4. 内存、映像和执行体的归属
 

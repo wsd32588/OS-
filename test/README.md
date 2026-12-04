@@ -111,17 +111,17 @@ python3 test/verify_task_table_stress.py --rounds 500 --timeout 120
 测试的构建规则集中在 `test/CMakeLists.txt`。
 测试由 C++ 编译；实际 `kernel/mm/pmm.c`、`kernel/mm/vm.c`、`kernel/mm/user_memory.c`、`kernel/mm/user_access.c`、`kernel/user/user_image.c`
 仍由宿主 C 编译器分别编译，再通过 `c_api.hpp` 的 C 链接接口调用。
-宿主构建产物保存在 `test/build/cmake/`，与 RISC-V 内核对象分开。
+宿主构建产物保存在 `build/host/`，与 RISC-V 内核对象分开。
 
 也可以独立配置和运行测试，无需先构建内核：
 
 ```sh
-cmake -S test -B test/build/cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo
-cmake --build test/build/cmake
-ctest --test-dir test/build/cmake --output-on-failure
+cmake -S test -B build/host -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build/host
+ctest --test-dir build/host --output-on-failure
 ```
 
-直接查看各用例的 PASS 输出可运行 `test/build/cmake/tinyos_tests`。
+直接查看各用例的 PASS 输出可运行 `build/host/tinyos_tests`。
 切换编译器时使用新的构建目录，例如 `make test TEST_BUILD_DIR=test/build/clang HOST_CC=clang HOST_CXX=clang++`。
 
 当前测试目录顶层的 `.cpp` 通过 `GLOB CONFIGURE_DEPENDS` 自动加入构建，
@@ -130,7 +130,7 @@ ctest --test-dir test/build/cmake --output-on-failure
 参与宿主测试的内核 C 文件仍显式列出，以免误编译 CSR、trap 等架构代码。
 自动发现依赖生成器支持，当前 Unix Makefiles 已验证；更换生成器时需复验。
 
-CMake 导出宿主 `test/build/cmake/compile_commands.json`。
+CMake 导出宿主 `build/host/compile_commands.json`。
 `make compdb` 用 Bear 生成内核命令后合并宿主命令，根数据库包含两种编译环境。
 
 - `test_pmm.cpp`、`test_vm.cpp` 保留原有 PMM 和 Sv39 边界、压力及页表回收场景。
@@ -193,8 +193,8 @@ make test-qemu
 
 `make test-qemu` 顺序运行以下两个脚本，需要 Python 3、RISC-V GNU 工具链和 QEMU：
 
-- `python3 test/verify_prepare_rollback.py`：Q1 的四个分配失败、两个 flush 失败、两个映射冲突；随后正常演示 exit，至少继续两次 S-mode timer tick。
-- `python3 test/verify_task_creation_rollback.py`：Q2 通过真实 task_create 填满普通槽，确认 task_create_user 返回 -1 且调用者描述保留，再验证 kernel_main 原有失败分支清理成功、恢复四页、描述全空、用户路径消失。根页表没有 free 尝试，satp、内核各段恒等映射和 root/UART 映射保留；随后停在原失败分支。
+- `python3 test/verify_prepare_rollback.py`：Q1 在独立用户根中加载固定 ELF，覆盖五个分配失败、三次页刷新失败和三个地址的映射冲突；随后正常演示 exit，至少继续两次 S-mode timer tick。
+- `python3 test/verify_task_creation_rollback.py`：Q2 通过真实 task_create 填满普通槽，确认 task_create_user 返回 -1 且调用者描述保留，再验证 boot_create_tasks 的失败分支清理成功、归还候选根、两级中间表及各用户页、描述全空、用户路径消失。内核根页表没有 free 尝试，satp、内核各段恒等映射和 root/UART 映射保留；随后停在原失败分支。
 
 脚本各自建立并清理临时源码副本，探针不会写入工作区内核。
 通过由内核探针检查实际返回值、描述、页数和映射后输出标记；缺少工具、构建失败、
@@ -245,7 +245,7 @@ python3 test/verify_process_regression.py --output-dir .cache/my-process-regress
 
 正常`make qemu`默认`KERNEL_TRACE=0`，只启动控制台任务，不自动执行上述负载。
 测试在隔离副本使用`KERNEL_TRACE=1`保留过程日志，实际定时中断/调度与错误诊断始终存在。
-生成的`build/kernel_config.h`使trace值变化时自动重编内核对象，无需清理构建。
+生成的`build/generated/kernel_config.h`使trace值变化时自动重编内核对象，无需清理构建。
 压力测试同样换入自己的`test/user_stress/boot_tasks.cpp`，不再按生产boot文本位置剪掉任务。
 
 B24 的 `test_kernel_console.cpp` 链接真实 `console.cpp`/`file_view.cpp`，在已有

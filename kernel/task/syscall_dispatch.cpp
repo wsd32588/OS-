@@ -179,6 +179,17 @@ trap_frame* finish_exec(trap_frame* frame, int result) {
     return frame;
 }
 
+trap_frame* handle_read_fd(trap_frame* frame) {
+    return return_result(frame, sched_read_fd(
+        frame, static_cast<long>(frame->a0), frame->a1, frame->a2));
+}
+
+template <bool ExplicitFlags>
+trap_frame* handle_open_fd(trap_frame* frame) {
+    const uint64_t flags = ExplicitFlags ? frame->a2 : 0;
+    return return_result(frame, sched_open_fd(frame, frame->a0, frame->a1, flags));
+}
+
 template <bool ExplicitProgram>
 trap_frame* handle_exec(trap_frame* frame) {
     const uint64_t program_id = ExplicitProgram ? frame->a0 : USER_PROGRAM_DEMO;
@@ -243,14 +254,14 @@ constexpr auto kHandlers = [] {
     handlers[SYSCALL_SPAWN_PROGRAM] = handle_spawn<true>;
     handlers[SYSCALL_EXEC_PROGRAM] = handle_exec<true>;
     handlers[SYSCALL_READ_FILE] = handle_read_file;
-    handlers[SYSCALL_OPEN] = handle_file_syscall;
-    handlers[SYSCALL_READ] = handle_file_syscall;
+    handlers[SYSCALL_OPEN] = handle_open_fd<false>;
+    handlers[SYSCALL_READ] = handle_read_fd;
     handlers[SYSCALL_CLOSE] = handle_file_syscall;
     handlers[SYSCALL_WRITE_FD] = handle_file_syscall;
     handlers[SYSCALL_EXEC_PATH] = handle_exec_path;
     handlers[SYSCALL_EXEC_PATH_ARGS] = handle_exec_path_args;
     handlers[SYSCALL_DUP2] = handle_file_syscall;
-    handlers[SYSCALL_OPEN_FLAGS] = handle_file_syscall;
+    handlers[SYSCALL_OPEN_FLAGS] = handle_open_fd<true>;
     handlers[SYSCALL_READ_DISK_DIR] = handle_file_syscall;
     handlers[SYSCALL_PIPE] = handle_file_syscall;
     handlers[SYSCALL_CREATE_THREAD] = handle_create_thread;

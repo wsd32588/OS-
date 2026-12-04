@@ -18,7 +18,7 @@ TinyOS builtin fs
 tinyos>
 ```
 
-`/etc/about` 对应内核里的一段内置文本。这条命令由 shell 创建一个子进程，在子进程中打开 `/etc/about`，用 `dup2` 把子进程的 FD `0` 接到这个文件，再执行 worker。worker 从 `0` 读，把字节写给 `1`。它的 FD `1` 仍接着控制台，所以能在终端里看到 `TinyOS builtin fs`。父 shell 自己的 `0` 和 `1` 仍接着控制台。 [内置文件](../../kernel/boot/private/boot_stages.cpp#L40) · [shell 的重定向](../../user/main.c#L248) · [worker 的读写循环](../../user/worker.c#L17)
+`/etc/about` 对应内核里的一段内置文本。这条命令由 shell 创建一个子进程，在子进程中打开 `/etc/about`，用 `dup2` 把子进程的 FD `0` 接到这个文件，再执行 worker。worker 从 `0` 读，把字节写给 `1`。它的 FD `1` 仍接着控制台，所以能在终端里看到 `TinyOS builtin fs`。父 shell 自己的 `0` 和 `1` 仍接着控制台。 [内置文件](../../kernel/boot/private/boot_stages.cpp#L40) · [shell 的重定向](../../user/shell/execute.c#L126) · [worker 的读写循环](../../user/worker/main.c#L34)
 
 这条命令已用 B52 保留的内核复验。复验在 WSL 执行的是下面的命令，`-o kernel.elf` 让 Make 直接使用该副本中已有的内核。串口记录位于该工作区的 `.cache/pipe-primer-baseline.hbpa_mpj/serial.bin`。
 
@@ -71,7 +71,7 @@ tinyos>
 | 队列还剩两个空位，写端要写四个字节 | 接收前两个字节，返回 `2`。调用方后续从第三个字节继续。已经满了时返回 `-2`。 |
 | 读端已关闭，写端还想写字节 | `write()` 返回 `-1`，这条管道已经没有接收者。 |
 
-`-2` 是 TinyOS 已有的 `SYSCALL_ERR_WOULD_BLOCK`。现有 shell 在控制台暂时读空时会 `yield` 后再试。以后接管道时，右进程可能先运行，当前 worker 的 `--stdin` 循环会把任何负值当错误。如果示例里的 `read` 直接返回 `-2`，右进程就需要对它让出 CPU 后重试。B53 先把这两种空队列的情况区分清楚。 [现有 shell 重试](../../user/main.c#L64) · [现有 worker 负值处理](../../user/worker.c#L17)
+`-2` 是 TinyOS 已有的 `SYSCALL_ERR_WOULD_BLOCK`。现有 shell 在控制台暂时读空时会 `yield` 后再试。以后接管道时，右进程可能先运行，当前 worker 的 `--stdin` 循环会把任何负值当错误。如果示例里的 `read` 直接返回 `-2`，右进程就需要对它让出 CPU 后重试。B53 先把这两种空队列的情况区分清楚。 [shell 读取重试](../../user/shell/input.c#L31) · [worker 的读取重试](../../user/worker/main.c#L39)
 
 ## 4. 谁负责关掉哪一端
 
@@ -83,7 +83,7 @@ tinyos>
 | 右进程 | 自己的 `0` 接读端。 |
 | 父 shell | 两端的原始 FD 都已关闭，可以等两个子进程退出。 |
 
-左进程退出时，内核清理它的 FD。如果这时写端的最后一份引用被释放，右进程就可以在读空后得到 EOF。假如父 shell 或右进程自己还留着一个写端 FD，写端依然开着。右进程读空后拿到的是 `-2`，父 shell 可能一直在等它退出。这也是为什么 shell 要先让左右两个进程都能运行，关掉多余的 FD，再等它们。现有退出路径已经会清理进程的 FD，后续要把现有的引用释放与管道的端点状态接起来。 [进程退出](../../kernel/task/user_task_exit.cpp#L53) · [打开对象引用释放](../../kernel/fs/open_file.cpp#L173)
+左进程退出时，内核清理它的 FD。如果这时写端的最后一份引用被释放，右进程就可以在读空后得到 EOF。假如父 shell 或右进程自己还留着一个写端 FD，写端依然开着。右进程读空后拿到的是 `-2`，父 shell 可能一直在等它退出。这也是为什么 shell 要先让左右两个进程都能运行，关掉多余的 FD，再等它们。现有退出路径已经会清理进程的 FD，后续要把现有的引用释放与管道的端点状态接起来。 [进程退出](../../kernel/task/user/user_task_exit.cpp#L53) · [打开对象引用释放](../../kernel/fs/open_file.cpp#L173)
 
 ## 5. 第七章目前走哪几步
 
@@ -92,8 +92,8 @@ tinyos>
 | 已有基础 | 标准 FD、`read/write/close`、`fork/exec`、`dup2`、`<`。 | QEMU 里用 `/bin/worker --stdin < /etc/about` 看到内置文件内容。 |
 | B53 已验收 | 将已有队列提成 `ByteQueue<Capacity>`，在 `PipeBuffer` 中加读端、写端和 EOF 的含义。 | WSL 的宿主测试直接构造一个管道缓冲区，观察进队、读取、提交、关闭和返回值。 |
 | [B54 已验收](BATCH54_PIPE_FDS.md#固定-p0-通过2026-11-30) | `user_pipe()` 给调用者两个 FD。两端复用现有读写入口，`fork` 和 `close` 负责端点的引用寿命。 | QEMU 中用户程序通过两个 FD 写入和读回，父子进程验证最后一个写端关闭后读到 EOF。 |
-| 后续接 shell `\|` | shell 创建管道，启动左、右两个子进程，重绑各自的 `1` 和 `0`，关闭多余引用并等待退出。 | 在 TinyOS 提示符输入 `/bin/worker \| /bin/worker --stdin`，看到输出后返回提示符。 |
+| [B58 已验收](BATCH58_SHELL_PIPE.md) | shell 创建管道，启动左、右两个子进程，重绑各自的 `1` 和 `0`，关闭多余引用并等待退出。 | 在 TinyOS 提示符输入 `/bin/worker \| /bin/worker --stdin`，看到输出后返回提示符。 |
 
-第七章的路线参考 rCore 的标准 I/O、管道和重定向。rCore 同章还讲信号，TinyOS 当前路线只排到了管道和 shell 接线。 [TinyOS 路线图](../TINYOS_EVOLUTION.md) · [rCore 第七章目录](https://rcore-os.cn/rCore-Tutorial-Book-v3/chapter7/index.html)
+第七章的路线参考 rCore 的标准 I/O、管道和重定向。rCore 同章还讲信号，TinyOS 的第七章以 B58 的 shell 单管道收尾。 [TinyOS 路线图](../TINYOS_EVOLUTION.md) · [rCore 第七章目录](https://rcore-os.cn/rCore-Tutorial-Book-v3/chapter7/index.html)
 
 B53 中，`ByteQueue` 先回答「下一批能拿到哪些字节」，`PipeBuffer` 再回答「队列空了，是等数据还是到 EOF」。B54 把这套行为接到进程自己的 FD 表。 [B53 实现和宿主验证](BATCH53_PIPE_BUFFER.md) · [B54 实现任务](BATCH54_PIPE_FDS.md)

@@ -13,7 +13,7 @@ import subprocess
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_DIRECTORIES = ('include', 'kernel', 'user', 'drivers', 'lib', 'freestanding')
+SOURCE_DIRECTORIES = ('mk', 'include', 'kernel', 'user', 'lib', 'freestanding')
 
 
 def source_hashes():
@@ -24,13 +24,6 @@ def source_hashes():
                   'build' not in path.relative_to(ROOT).parts]
     return {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
             for path in paths}
-
-
-def replace_once(path, before, after):
-    text = path.read_text()
-    if text.count(before) != 1:
-        raise RuntimeError(f'{path}: expected exactly one replacement anchor: {before[:80]!r}')
-    path.write_text(text.replace(before, after, 1))
 
 
 def main():
@@ -57,16 +50,9 @@ def main():
                         ignore=shutil.ignore_patterns('*.o', '*.d', '*.elf', '*.bin', '*.su', 'build'))
     shutil.copyfile(ROOT / 'Makefile', work / 'Makefile')
     payload = ROOT / 'test/user_stress'
-    for name in ('main.c', 'task_factory.c', 'task_factory.h'):
+    shutil.copyfile(payload / 'main.c', work / 'user/shell/main.c')
+    for name in ('task_factory.c', 'task_factory.h'):
         shutil.copyfile(payload / name, work / 'user' / name)
-    replace_once(work / 'Makefile', '$(USER_BUILD_DIR)/main.o\n',
-                 '$(USER_BUILD_DIR)/main.o \\\n    $(USER_BUILD_DIR)/task_factory.o\n')
-    replace_once(work / 'Makefile', '$(LD) -T $(KERNEL_LINKER_SCRIPT) $(OBJS) -o $@',
-                 '$(LD) --wrap=pmm_alloc_page --wrap=pmm_free_page --wrap=syscall_handle '
-                 '-T $(KERNEL_LINKER_SCRIPT) $(OBJS) -o $@')
-    with (work / 'Makefile').open('a') as stream:
-        stream.write(f'\nUSER_CFLAGS += -DTEST_STRESS_ROUNDS={args.rounds}\n'
-                     f'CXXFLAGS += -DTEST_STRESS_ROUNDS={args.rounds}\n')
     # Test-owned bootstrap leaves all five slots available for USERs; the
     # production boot and its console task are copied without text surgery.
     shutil.copyfile(payload / 'boot_tasks.cpp',
@@ -74,21 +60,27 @@ def main():
     with (work / 'kernel/task/sched.cpp').open('a') as stream:
         stream.write('\n' + (payload / 'observer.inc').read_text())
     print(f'Stress evidence: {output}', flush=True)
-    build = subprocess.run(['make', '-j4', 'KERNEL_TRACE=1', 'CONSOLE_MODE=kdbg'], cwd=work,
-                           capture_output=True, text=True, timeout=120)
+    build_command = [
+        'make', '-j4', 'KERNEL_TRACE=1', 'CONSOLE_MODE=kdbg',
+        'USER_SHELL_OBJS=',
+        'USER_DEMO_EXTRA_OBJS=build/user/task_factory.o',
+        'KERNEL_LDFLAGS=--wrap=pmm_alloc_page --wrap=pmm_free_page --wrap=syscall_handle',
+        f'EXTRA_CPPFLAGS=-DTEST_STRESS_ROUNDS={args.rounds}',
+    ]
+    build = subprocess.run(build_command, cwd=work, capture_output=True, text=True, timeout=120)
     build_text = build.stdout + build.stderr
     (output / 'build.log').write_text(build_text)
     if build.returncode:
         print(build_text[-5000:])
         return 1
-    undefined = subprocess.run(['riscv64-linux-gnu-nm', '-u', str(work / 'kernel.elf')],
+    undefined = subprocess.run(['riscv64-linux-gnu-nm', '-u', str(work / 'build/kernel.elf')],
                                capture_output=True, text=True, check=True)
-    layout = subprocess.run(['riscv64-linux-gnu-readelf', '-lW', str(work / 'user/build/demo.elf')],
+    layout = subprocess.run(['riscv64-linux-gnu-readelf', '-lW', str(work / 'build/user/demo.elf')],
                             capture_output=True, text=True, check=True)
     (output / 'undefined.log').write_text(undefined.stdout)
     (output / 'user-layout.log').write_text(layout.stdout)
     command = ['qemu-system-riscv64', '-machine', 'virt', '-m', '128M', '-nographic',
-               '-bios', 'default', '-kernel', str(work / 'kernel.elf')]
+               '-bios', 'default', '-kernel', str(work / 'build/kernel.elf')]
     timed_out = False
     stopped_after_success = False
     started = time.monotonic()

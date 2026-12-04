@@ -1,6 +1,6 @@
 # TinyOS 项目记忆
 
-最后更新：2026-12-04
+最后更新：2026-12-05
 
 ## 项目推进安排（2026-11-25）
 
@@ -8,7 +8,23 @@
 
 2026-12-04 作者确定先补完第七章，再迁移工程结构。已制定[第七章后的工程迁移方案](docs_from_riscv/tinyos/POST_CH7_MIGRATION.md)。分阶段整理构建产物与 Make、用户程序和 shell 命令表、syscall/service 公共接口、mm/映像和执行体归属。用真实调用路径提取泛型，分阶段验证。
 
-B58 shell 单管道固定 P0 通过。同一 QEMU shell 连跑六次均有完整输出；延迟左孩子时观察到右孩子先读空、随后收到全部数据，父 shell 收集两个 PID 后才返回提示符。宿主探针验证 worker 在短写和暂满后继续发送未写出的字节。三道理解题已归档，下一步按章后迁移方案确认第七章的信号范围。 [B58 验收与理解题](docs_from_riscv/tinyos/BATCH58_SHELL_PIPE.md#固定-p0-通过2026-12-04)
+B58 shell 单管道固定 P0 通过。同一 QEMU shell 连跑六次均有完整输出；延迟左孩子时观察到右孩子先读空、随后收到全部数据，父 shell 收集两个 PID 后才返回提示符。宿主探针验证 worker 在短写和暂满后继续发送未写出的字节。三道理解题已归档，作者明确以 B58 为 TinyOS 第七章终点。 [B58 验收与理解题](docs_from_riscv/tinyos/BATCH58_SHELL_PIPE.md#固定-p0-通过2026-12-04)
+
+章后迁移阶段 1 已完成。根 Makefile 接入分模块清单，内核、用户、宿主产物分别使用 `build/kernel.elf`、`build/user/`、`build/host/`。空树增量、B58 串口、4 项宿主测试、两个 QEMU 回滚探针、进程回归及 500 轮槽位压力通过。 [阶段 1 验收](docs_from_riscv/tinyos/POST_CH7_MIGRATION.md#阶段-1-验收2026-12-04)
+
+阶段 2 先提取 shell 函数。`user/main.c` 调用 `user/shell/` 下的读行、纯解析和前台执行函数，入口仍供原测试夹具替换。替换入口的夹具可用 `USER_SHELL_OBJS=` 缩小链接集合。B58 的 22 条串口用例、输入边界、延迟写入及挂盘 `ls /disk` 均已复验。 [shell 提取](docs_from_riscv/tinyos/POST_CH7_MIGRATION.md#shell-函数提取2026-12-04)
+
+内置命令表与前台进程诊断已完成。解析和执行共用 `user/shell/command.c` 的表项。父 shell 按 PID 报告左右命令的非零退出值和异常，子进程在失败处报告 exec 或 FD 操作。QEMU 验证同名命令区分、异常、重定向失败与右侧 fork 失败后恢复。Shell 模块使用 `-Os`，默认 RX 段为 3536 字节。 [实现与验收](docs_from_riscv/tinyos/POST_CH7_MIGRATION.md#内置命令表与前台进程诊断2026-12-04)
+
+shell 入口已归入 `user/shell/main.c`。Make 和隔离回归夹具已同步，迁移前后 `build/user/demo.bin` 逐字节一致。B58 串口、前台诊断、挂盘、宿主、进程回归、QEMU 回滚及 500 轮槽位压力通过。随后开始整理其他用户程序目录。 [shell 入口迁移](docs_from_riscv/tinyos/POST_CH7_MIGRATION.md#shell-入口归位2026-12-04)
+
+worker 与 matvec 已归入 `user/worker/`、`user/matvec/`。Make、宿主矩阵测试与进程夹具已同步。两个 ELF 的平坦二进制与迁移前一致。QEMU 执行 `/disk/matvec` 得到 9、21，内置 `/bin/worker --matmul` 输出与历史验收一致，B58 串口、4 项宿主测试和进程回归通过。 [用户程序目录迁移](docs_from_riscv/tinyos/POST_CH7_MIGRATION.md#worker-与-matvec-归位2026-12-04)
+
+阶段 2 完成。`user/runtime/` 已收拢启动汇编、syscall 包装、链接脚本和用户 ABI 头。demo、worker、matvec 的载荷、入口及 `PT_LOAD` 布局与迁移前一致。QEMU 串口、挂盘执行、4 项宿主测试、进程回归、两个 QEMU 回滚探针及 500 轮槽位压力通过。下一阶段先沿 FD read 整理 syscall 入口。 [运行时归位](docs_from_riscv/tinyos/POST_CH7_MIGRATION.md#共享用户运行时归位2026-12-04)
+
+阶段 3 的 FD read 样板已验收。16 号 syscall 经 `handle_read_fd → sched_read_fd → tinyos::fs::syscall_read`，旧文件 switch 已移除 READ。作者移除首次接线遗留的 `sched_file_syscall` 调用。工作区构建、4 项宿主测试和进程回归通过，隔离 QEMU 复验 B58 和挂盘，并验证管道暂空、写回失败后重读相同字节、最后写端关闭后 EOF。 [验收](docs_from_riscv/tinyos/POST_CH7_MIGRATION.md#3-syscall-和-service-的统一接口)
+
+阶段 3 的 `OPEN` 与 `OPEN_FLAGS` 已改为专用入口，共用 `sched_open_fd()` 和现有文件打开函数。隔离 QEMU 复验普通 OPEN 忽略 `a2`、OPEN_FLAGS 创建写入、只读打开读回、非法 flags 和坏路径拒绝。构建、4 项宿主测试、进程回归和 B58 串口通过。 [验收](docs_from_riscv/tinyos/POST_CH7_MIGRATION.md#3-syscall-和-service-的统一接口)
 
 当前先回 TinyOS 主线，固定的周二安排已取消。需要做其他项目时可以随时开始，多个项目可以并行推进。
 
@@ -98,7 +114,7 @@ FD 表已迁入每进程的 `Bind`。任务表建立关联后发布用户任务�
 
 ## MathLab 矩阵乘向量用户程序（2026-11-28）
 
-将 MathLab 的行优先矩阵乘向量和标量对照测试迁入 TinyOS。`make user` 生成独立 ELF，`make matvec-disk` 生成 `user/build/matvec.raw`。以 `CONSOLE_MODE=user DISK_FS=1 QEMU_DISK_IMAGE=user/build/matvec.raw` 运行 `make qemu`，在 shell 执行 `/disk/matvec` 可得到两行 `9` 和 `21`。用户程序用 16 位整数输入、64 位累加，和原矩阵演示共用十进制格式化。
+将 MathLab 的行优先矩阵乘向量和标量对照测试迁入 TinyOS。`make user` 生成独立 ELF，`make matvec-disk` 生成 `build/user/matvec.raw`。以 `CONSOLE_MODE=user DISK_FS=1 QEMU_DISK_IMAGE=build/user/matvec.raw` 运行 `make qemu`，在 shell 执行 `/disk/matvec` 可得到两行 `9` 和 `21`。用户程序用 16 位整数输入、64 位累加，和原矩阵演示共用十进制格式化。
 
 4 项 CTest 通过。QEMU 实读独立 ELF 的完整扇区并执行，旧 `/bin/worker --matmul` 输出精确匹配，镜像逐字节一致。本轮内核与宿主全量回归在隔离副本使用了已提交的目录实现，因为工作区正在修改 B52。证据见 `.cache/matvec-qemu.5N0rdkJT/results.json` 和 `.cache/matvec-host.4MfPao5y/host-head-b52.log`。
 
@@ -1919,7 +1935,7 @@ root getter 最终 QEMU 临时副本探针通过：初始化前和 sched_init �
 cd /home/asus/tinyos
 make -B test
 make -B
-riscv64-linux-gnu-readelf -lW kernel.elf
+riscv64-linux-gnu-readelf -lW build/kernel.elf
 timeout 8s make qemu
 make compdb
 git diff --check

@@ -13,7 +13,7 @@ B47 已在隔离启动中证明 U 态能打开 `/disk/new`。正式引导仍缺�
 
 [user/main.c](../../user/main.c) 的 `main` 解析出输入路径，在 fork 的子进程里打开
 `/disk/new`，用 `dup2` 将这个 FD 安装到 FD 0，再执行 `/bin/worker --stdin`。
-[user/worker.c](../../user/worker.c) 的 `main` 从 FD 0 读一个最多 16 字节的缓冲区。
+[user/worker/main.c](../../user/worker/main.c) 的 `main` 从 FD 0 读一个最多 16 字节的缓冲区。
 样例文件只有 5 字节，所以第一次返回 5，第二次返回 0 表示 EOF。worker 把五个字节原样
 交给 stdout。父 shell 等待并回收子进程，随后继续用自己的控制台 FD 0 等下一条命令。
 

@@ -37,13 +37,13 @@
 - [ ] `kernel/entry.S`：`_start` → `la sp, boot_stack_top` → `call kernel_main` → 停机循环；`.bss.stack` 里放 16 KiB 栈，按 16 字节对齐。
 - [ ] `kernel/main.c`：空 `kernel_main` 或只做停机。
 
-**可观察**：`make` 成功；`kernel.elf` 是 RV64 ELF，入口 `0x80200000`。
+**可观察**：`make` 成功；`build/kernel.elf` 是 RV64 ELF，入口 `0x80200000`。
 
 **验证**：
 ```sh
 make
-riscv64-linux-gnu-readelf -h kernel.elf | grep Entry
-riscv64-linux-gnu-readelf -lW kernel.elf | grep LOAD
+riscv64-linux-gnu-readelf -h build/kernel.elf | grep Entry
+riscv64-linux-gnu-readelf -lW build/kernel.elf | grep LOAD
 ```
 
 **坑**：`_start` 必须 global；`boot_stack_top` 要 16 字节对齐；`call` 不返回；此时还没有 UART，不要急着打印。
@@ -192,7 +192,7 @@ make compdb     # 让 clangd 同时看到内核和宿主测试
 **验证**：
 ```sh
 timeout 6s make qemu
-make debug     # 另一个终端 gdb-multiarch kernel.elf
+make debug     # 另一个终端 gdb-multiarch build/kernel.elf
 ```
 
 **坑**：任务仍在 S 模式（`SPP=1`）；不要把 S 模式 `ecall` 当 yield（会进 OpenSBI）；任务栈要 16 字节对齐；初始 frame 放在栈顶；`gp` 要继承；无 runnable 的停机循环还不是 idle task。
@@ -226,7 +226,7 @@ make debug     # 另一个终端 gdb-multiarch kernel.elf
 - **Sv39**：PTE 低 10 位 flags，PPN 从 bit 10 开始；`(pa>>12)<<10`；解码 `<<12`；canonical 看 bit 38。
 - **宿主测试**：用 `printf/fprintf`，不要 `uart_puts`；头文件名要一致；不要把 `.h` 传给编译器（会生成 PCH）；失败用 `EXIT_FAILURE`。
 - **Makefile**：`-MMD -MP` 自动依赖；`make compdb` 一次捕获内核 + 宿主测试两套构建；`make clean` 会删产物，不要当普通验证步骤。
-- **Git**：提交前先 `git status`；不要提交 `.o/.d/kernel.elf/compile_commands.json/.cache`。
+- **Git**：提交前先 `git status`；不要提交 `build/、compile_commands.json 和 .cache/`。
 
 ---
 

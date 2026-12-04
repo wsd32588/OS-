@@ -427,6 +427,33 @@ static struct task* current_user_task_for_syscall(struct trap_frame* frame) {
     return current_user_task(frame);
 }
 
+long sched_open_fd(
+    struct trap_frame* frame,
+    uintptr_t path_address,
+    uint64_t path_length,
+    uint64_t flags
+) {
+    task* current = current_user_task_for_syscall(frame);
+    if (current == nullptr) {
+        return -1;
+    }
+
+    return tinyos::fs::syscall_open_file(*current->proc, path_address, path_length, flags);
+}
+
+long sched_read_fd(
+    struct trap_frame* frame,
+    long fd,
+    uintptr_t destination,
+    uint64_t length
+) {
+    task* current = current_user_task_for_syscall(frame);
+    if (current == nullptr) {
+        return -1;
+    }
+
+    return tinyos::fs::syscall_read(*current->proc, fd, destination, length);
+}
 
 int sched_fork_current(trap_frame* frame) {
     task* parent = current_user_task_for_syscall(frame);
@@ -725,6 +752,7 @@ struct trap_frame* sched_on_sleep(
 
     return sched_reschedule(frame);
 }
+
 
 const Sv39PageTable* sched_current_user_root(void) {
     const struct task* current = current_user_task_metadata();

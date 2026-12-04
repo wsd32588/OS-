@@ -63,14 +63,14 @@ class ArchitectureTests(unittest.TestCase):
         self.assertIn('helper', {node['name'] for node in graph['functions']})
 
     def test_kernel_scope_includes_library_sources(self):
-        sources = ['kernel/boot/main.c', 'drivers/uart.c', 'lib/string.c', 'user/main.c']
+        sources = ['kernel/boot/main.c', 'kernel/drivers/uart.c', 'lib/string.c', 'user/shell/main.c']
         commands = '\n'.join('riscv64-linux-gnu-gcc -Iinclude -c ' + source + ' -o output.o'
                              for source in sources)
         with patch.object(analyze, 'run', return_value=subprocess.CompletedProcess([], 0, stdout=commands)), \
              patch.object(analyze.subprocess, 'check_output', return_value='/clang/resource\n'):
             entries, _ = analyze.prepare('kernel')
         selected = {str(Path(entry['file']).relative_to(self.root)) for entry in entries}
-        self.assertEqual(selected, {'kernel/boot/main.c', 'drivers/uart.c', 'lib/string.c'})
+        self.assertEqual(selected, {'kernel/boot/main.c', 'kernel/drivers/uart.c', 'lib/string.c'})
 
     def test_uml_diagrams_allow_library_paths(self):
         entries = [self.entry('lib/string.c', 'int library_function(void) { return 0; }\n')]

@@ -138,7 +138,7 @@ int __wrap_user_memory_release(UserMemory *memory) {
 SCENARIOS = [
     {
         "name": "baseline",
-        "user_source": None,  # None: run the real user/main.c unchanged.
+        "user_source": None,  # None: run the production shell entry unchanged.
         "image_kind": "data",  # data: 0x3000..0x4000; short: 1..4096.
         "expected_output": (b"Hello from user!\n", b"Data OK\n"),
         "expected_fault": None,
@@ -281,25 +281,15 @@ def check_output(output: bytes, scenario: dict) -> None:
 
 
 def run_scenario(workspace: Path, scenario: dict) -> None:
+    make_args = []
     if scenario["user_source"] is not None:
-        (workspace / "user/main.c").write_text(scenario["user_source"], encoding="utf-8")
+        (workspace / "user/shell/main.c").write_text(scenario["user_source"], encoding="utf-8")
+        make_args.append("USER_SHELL_OBJS=")
     (workspace / "kernel/mm/user_data_probe.c").write_text(RELEASE_PROBE, encoding="utf-8")
-    makefile = workspace / "Makefile"
-    source = makefile.read_text()
-    anchor = "all: kernel.elf"
-    if source.count(anchor) != 1:
-        raise ValueError("cannot find unique Makefile all target")
-    source = source.replace(anchor, "OBJS += kernel/mm/user_data_probe.o\n\n" + anchor, 1)
-    anchor = "$(LD) -T $(KERNEL_LINKER_SCRIPT) $(OBJS) -o $@"
-    if source.count(anchor) != 1:
-        raise ValueError("cannot find unique kernel link command")
-    source = source.replace(anchor, "$(LD) --wrap=user_memory_release --wrap=pmm_free_page "
-                            "--wrap=uart_try_getchar "
-                            "-T $(KERNEL_LINKER_SCRIPT) $(OBJS) -o $@", 1)
-    makefile.write_text(source)
-    build(workspace)
+    build(workspace, *make_args, "KERNEL_EXTRA_OBJS=build/kernel/mm/user_data_probe.o",
+          "KERNEL_LDFLAGS=--wrap=user_memory_release --wrap=pmm_free_page --wrap=uart_try_getchar")
 
-    image_size = (workspace / "user/build/demo.bin").stat().st_size
+    image_size = (workspace / "build/user/demo.bin").stat().st_size
     minimum, maximum = (0x3000, 0x4000) if scenario["image_kind"] == "data" else (1, 4096)
     if not minimum <= image_size <= maximum:
         raise ValueError(f"image size {image_size} is outside {scenario['image_kind']} range")

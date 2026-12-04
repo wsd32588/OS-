@@ -3,7 +3,7 @@
 #include <string.h>
 
 #include "format_decimal.h"
-#include "matvec.h"
+#include "matvec/matvec.h"
 
 static void require(bool success, const char* message) {
     if (!success) {

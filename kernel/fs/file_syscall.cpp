@@ -15,12 +15,6 @@
 namespace tinyos::fs {
 long dispatch_file_syscall(Process& process, const trap_frame& frame) noexcept {
     switch (frame.a7) {
-    case SYSCALL_OPEN:
-        return syscall_open_file(process, frame.a0, frame.a1);
-    case SYSCALL_OPEN_FLAGS:
-        return syscall_open_file(process, frame.a0, frame.a1, frame.a2);
-    case SYSCALL_READ:
-        return syscall_read(process, static_cast<long>(frame.a0), frame.a1, frame.a2);
     case SYSCALL_CLOSE:
         return syscall_close(process, static_cast<long>(frame.a0));
     case SYSCALL_WRITE_FD:

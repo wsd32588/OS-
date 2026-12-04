@@ -8,12 +8,19 @@ import tempfile
 
 
 PROBE = r'''
-static Sv39PageTable *g_probe_root;
+#include "rollback_probe.hpp"
+
+#include "drivers/uart.h"
+#include "mm/pmm.h"
+#include "arch/riscv/vm_arch.h"
+extern char __text_start[], __text_end[], __rodata_start[], __rodata_end[], __data_start[], __data_end[];
+
+static const Sv39PageTable *g_probe_root;
 static unsigned int g_probe_root_free_attempts;
 
-int __real_pmm_free_page(void *page);
+extern "C" int __real_pmm_free_page(void *page);
 
-int __wrap_pmm_free_page(void *page) {
+extern "C" int __wrap_pmm_free_page(void *page) {
     if (page == g_probe_root) {
         ++g_probe_root_free_attempts;
     }
@@ -29,14 +36,6 @@ static void probe_fail(const char *message) {
     }
 }
 
-static int probe_memory_equal(const UserMemory *left, const UserMemory *right) {
-    return left->root == right->root &&
-        left->code_page == right->code_page &&
-        left->stack_page == right->stack_page &&
-        left->code_address == right->code_address &&
-        left->stack_address == right->stack_address;
-}
-
 static void probe_fill_task_slots(void) {
     /* Fill through the actual API, without duplicating MAX_TASKS. */
     for (unsigned int added = 0; added < 16; ++added) {
@@ -50,29 +49,28 @@ static void probe_fill_task_slots(void) {
     probe_fail("task capacity exceeds probe limit");
 }
 
-static void probe_check_prepared(
-    Sv39PageTable *root, const UserMemory *memory, unsigned long initial_pages
-) {
-    uint64_t pa = 0;
-    uint64_t flags = 0;
-    const uint64_t code_flags = SV39_PTE_U | SV39_PTE_R | SV39_PTE_X | SV39_PTE_A;
-    const uint64_t stack_flags = SV39_PTE_U | SV39_PTE_R | SV39_PTE_W |
-        SV39_PTE_A | SV39_PTE_D;
-    if (memory->root != root || memory->code_page == NULL ||
-        memory->stack_page == NULL || memory->code_page == memory->stack_page ||
-        memory->code_address != DEMO_USER_CODE_ADDRESS ||
-        memory->stack_address != DEMO_USER_STACK_ADDRESS ||
-        pmm_available_pages() + 4 != initial_pages ||
-        sv39_query_page(root, memory->code_address, &pa, &flags) != SV39_OK ||
-        pa != (uintptr_t)memory->code_page || flags != (code_flags | SV39_PTE_V) ||
-        sv39_query_page(root, memory->stack_address, &pa, &flags) != SV39_OK ||
-        pa != (uintptr_t)memory->stack_page || flags != (stack_flags | SV39_PTE_V)) {
-        probe_fail("prepared descriptor/mappings/four-page allocation");
+static void probe_check_prepared(const UserAddressSpace& space, unsigned long initial_pages) {
+    const UserMemory& memory = space.user_memory;
+    if (space.root == nullptr || space.root == g_probe_root || memory.root != space.root ||
+        space.kernel_root != g_probe_root || memory.page_count < 3 ||
+        memory.page_count > USER_MEMORY_MAX_PAGE ||
+        pmm_available_pages() + memory.page_count + 3 != initial_pages) {
+        probe_fail("candidate pages and private page tables");
+    }
+    for (size_t i = 0; i < memory.page_count; ++i) {
+        const auto& page = memory.pages[i];
+        uint64_t pa = 0, flags = 0;
+        const uint64_t access = i == 0 ? SV39_PTE_X : (SV39_PTE_W | SV39_PTE_D);
+        const uint64_t expected = SV39_PTE_V | SV39_PTE_U | SV39_PTE_R | SV39_PTE_A | access;
+        if (space.root->query(page.virtual_address, &pa, &flags) != SV39_OK ||
+            pa != (uintptr_t)page.physical_page || flags != expected) {
+            probe_fail("candidate mapping or permissions");
+        }
     }
 }
 
 static void probe_check_identity_range(
-    Sv39PageTable *root, uintptr_t start, uintptr_t end, uint64_t flags
+    const Sv39PageTable *root, uintptr_t start, uintptr_t end, uint64_t flags
 ) {
     for (uintptr_t address = start; address < end; address += SV39_PAGE_SIZE) {
         if (!identity_mapping_is_present(root, address, flags)) {
@@ -82,13 +80,12 @@ static void probe_check_identity_range(
 }
 
 static void probe_check_cleanup(
-    int result, Sv39PageTable *root, const UserMemory *memory,
+    const Sv39PageTable *root, const UserAddressSpace& candidate,
     unsigned long initial_pages, uint64_t original_satp
 ) {
-    const UserMemory empty = {0};
     uint64_t pa = 0;
     uint64_t flags = 0;
-    if (result != SV39_OK || !probe_memory_equal(memory, &empty) ||
+    if (!candidate.empty() ||
         pmm_available_pages() != initial_pages ||
         sv39_query_page(root, DEMO_USER_CODE_ADDRESS, &pa, &flags) != SV39_ERR_NOT_MAPPED ||
         sv39_query_page(root, DEMO_USER_STACK_ADDRESS, &pa, &flags) != SV39_ERR_NOT_MAPPED ||
@@ -109,7 +106,7 @@ static void probe_check_cleanup(
         !identity_mapping_is_present(root, UINT64_C(0x10000000), writable_flags)) {
         probe_fail("root/UART identity mapping changed");
     }
-    uart_puts("[task rollback] PASS four pages restored; descriptor empty; root preserved\n");
+    uart_puts("[task rollback] PASS candidate pages restored; descriptor empty; root preserved\n");
 }
 '''
 
@@ -121,30 +118,30 @@ def replace_once(source: str, anchor: str, replacement: str) -> str:
 
 
 def instrument(source: str) -> str:
-    definition = "void boot_console(unsigned long hart_id, const void* device_tree) {"
+    definition = "int boot_create_tasks(const Sv39PageTable* kernel_root) {"
     source = replace_once(source, definition, PROBE + "\n" + definition)
-    preparation = "    if (prepare_demo_user_memory("
+    preparation = "    UserAddressSpace candidate{};"
     source = replace_once(source, preparation, """    g_probe_root = kernel_root;
-    const unsigned long probe_initial_pages = pmm_available_pages();
+    const auto initial_pages = pmm_available_pages();
+    const auto initial_satp = sv39_read_satp();
 """ + preparation)
-    creation = "    int user_task_id = task_create_user("
+    source = replace_once(source, "[&candidate]", "[&]")
+    cleanup = 'PANIC_KERNEL("boot user space cleanup failed");\n        }'
+    source = replace_once(source, cleanup, cleanup + """
+        probe_check_cleanup(kernel_root, candidate, initial_pages, initial_satp);""")
+    creation = "    const int pid = task_create_user("
     source = replace_once(source, creation, """    probe_fill_task_slots();
-    probe_check_prepared(kernel_root, &user_memory, probe_initial_pages);
-    const UserMemory probe_original_memory = user_memory;
+    probe_check_prepared(candidate, initial_pages);
+    const UserAddressSpace original = candidate;
 """ + creation)
-    failure = "    if (task_a_id < 0 ||"
-    source = replace_once(source, failure, """    if (task_a_id < 0 || task_b_id < 0 || user_task_id != -1 ||
-        !probe_memory_equal(&user_memory, &probe_original_memory)) {
+    failure = "    if (pid < 0) {"
+    source = replace_once(source, failure, """    if (pid != -1 ||
+        candidate.root != original.root || candidate.kernel_root != original.kernel_root ||
+        !same_user_memory(candidate.user_memory, original.user_memory)) {
         probe_fail("actual user creation must fail and preserve caller descriptor");
     }
     uart_puts("[task rollback] PASS full slots reject user task; caller descriptor preserved\\n");
-
 """ + failure)
-    cleanup = "        int clean_result = user_memory_release(&user_memory);"
-    source = replace_once(source, cleanup, cleanup + """
-        probe_check_cleanup(clean_result, kernel_root, &user_memory,
-                            probe_initial_pages, satp_value);
-""")
     return source
 
 
@@ -152,22 +149,23 @@ def run() -> None:
     repository = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix="tinyos-task-rollback-") as temporary:
         workspace = Path(temporary)
-        for name in ("include", "kernel", "drivers", "user", "lib"):
+        for name in ("mk", "freestanding", "include", "kernel", "user", "lib"):
             shutil.copytree(repository / name, workspace / name,
                             ignore=shutil.ignore_patterns("*.o", "*.d", "build"))
         shutil.copy2(repository / "Makefile", workspace / "Makefile")
-        stages = workspace / "kernel/boot/private/boot_stages.c"
+        shutil.copy2(repository / "test/rollback_probe.hpp", workspace / "kernel/boot/private")
+        stages = workspace / "kernel/boot/private/boot_tasks.cpp"
         stages.write_text(instrument(stages.read_text()))
 
-        linker = "riscv64-linux-gnu-ld --wrap=pmm_free_page"
-        build = subprocess.run(["make", f"LD={linker}"], cwd=workspace,
+        linker = "--wrap=pmm_free_page"
+        build = subprocess.run(["make", "-j4", "CONSOLE_MODE=user", f"KERNEL_LDFLAGS={linker}"], cwd=workspace,
                                capture_output=True, text=True, timeout=60)
         if build.returncode != 0:
             raise SystemExit(build.stdout + build.stderr)
 
         process = subprocess.Popen(
             ["qemu-system-riscv64", "-machine", "virt", "-m", "128M",
-             "-nographic", "-bios", "default", "-kernel", "kernel.elf"],
+             "-nographic", "-bios", "default", "-kernel", "build/kernel.elf"],
             cwd=workspace, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         try:
             output, _ = process.communicate(timeout=8)
@@ -180,12 +178,12 @@ def run() -> None:
                 process.communicate()
 
         for line in output.splitlines():
-            if "[task rollback]" in line or "Task creation failed." in line:
+            if "[task rollback]" in line or "Boot task creation failed." in line:
                 print(line)
         required = (
             "[task rollback] PASS full slots reject user task; caller descriptor preserved",
-            "Task creation failed.",
-            "[task rollback] PASS four pages restored; descriptor empty; root preserved",
+            "Boot task creation failed.",
+            "[task rollback] PASS candidate pages restored; descriptor empty; root preserved",
         )
         if (any(marker not in output for marker in required) or
                 "[FAIL]" in output or "[task rollback] FAIL" in output or

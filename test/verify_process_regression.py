@@ -16,7 +16,7 @@ import time
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "test/process_regression"
-SOURCE_DIRECTORIES = ("include", "kernel", "user", "drivers", "lib", "freestanding")
+SOURCE_DIRECTORIES = ("mk", "include", "kernel", "user", "lib", "freestanding")
 FINAL_MARKER = b"[process regression] PASS final free35 alloc21 net14 reap3 pool0 two S ticks"
 
 
@@ -43,8 +43,8 @@ def prepare_workspace(output):
     for directory in SOURCE_DIRECTORIES:
         shutil.copytree(ROOT / directory, workspace / directory, ignore=ignore)
     shutil.copyfile(ROOT / "Makefile", workspace / "Makefile")
-    for name in ("main.c", "worker.c"):
-        shutil.copyfile(FIXTURE / name, workspace / "user" / name)
+    shutil.copyfile(FIXTURE / "main.c", workspace / "user/shell/main.c")
+    shutil.copyfile(FIXTURE / "worker.c", workspace / "user/worker/main.c")
     factory = workspace / "kernel/boot/private/boot_tasks.cpp"
     if not factory.exists():
         raise ValueError("current kernel has no boot_tasks.cpp factory seam")
@@ -66,13 +66,6 @@ def prepare_workspace(output):
         stream.write("\n" + (FIXTURE / "sched_observers.cpp").read_text())
     with (workspace / "kernel/fs/file_service.cpp").open("a") as stream:
         stream.write("\n" + (FIXTURE / "service_observer.cpp").read_text())
-    makefile = workspace / "Makefile"
-    replace_one(makefile, "\nOBJS = \\\n", "\nOBJS = \\\n    kernel/boot/process_regression_probe.o \\\n")
-    wrappers = " ".join("--wrap=" + name for name in (
-        "pmm_alloc_page", "pmm_free_page", "user_address_space_release", "task_reap",
-        "process_spawn_builtin", "sched_fork_current", "sched_exec_current", "syscall_handle"))
-    replace_one(makefile, "$(LD) -T $(KERNEL_LINKER_SCRIPT) $(OBJS) -o $@",
-                "$(LD) " + wrappers + " -T $(KERNEL_LINKER_SCRIPT) $(OBJS) -o $@")
     return workspace
 
 
@@ -153,17 +146,23 @@ def main():
     try:
         workspace = prepare_workspace(output)
         report["workspace"] = str(workspace)
-        build_command = ["make", "-j4", "KERNEL_TRACE=1", "CONSOLE_MODE=kdbg"]
+        wrappers = " ".join("--wrap=" + name for name in (
+            "pmm_alloc_page", "pmm_free_page", "user_address_space_release", "task_reap",
+            "process_spawn_builtin", "sched_fork_current", "sched_exec_current", "syscall_handle"))
+        build_command = ["make", "-j4", "KERNEL_TRACE=1", "CONSOLE_MODE=kdbg",
+                         "USER_SHELL_OBJS=",
+                         "KERNEL_EXTRA_OBJS=build/kernel/boot/process_regression_probe.o",
+                         f"KERNEL_LDFLAGS={wrappers}"]
         build = subprocess.run(build_command, cwd=workspace, capture_output=True, text=True, timeout=120)
         build_log = build.stdout + build.stderr
         (output / "build.log").write_text(build_log)
         if build.returncode:
             raise ValueError("isolated build failed; see build.log")
-        undefined = subprocess.run(["riscv64-linux-gnu-nm", "-u", str(workspace / "kernel.elf")],
+        undefined = subprocess.run(["riscv64-linux-gnu-nm", "-u", str(workspace / "build/kernel.elf")],
                                    capture_output=True, text=True, check=True)
         (output / "undefined.log").write_text(undefined.stdout + undefined.stderr)
         command = ["qemu-system-riscv64", "-machine", "virt", "-m", "128M", "-nographic",
-                   "-bios", "default", "-kernel", str(workspace / "kernel.elf")]
+                   "-bios", "default", "-kernel", str(workspace / "build/kernel.elf")]
         (output / "commands.log").write_text("cwd=" + str(workspace) + "\n" +
                                              " ".join(build_command) + "\n" + " ".join(command) + "\n")
         guest, reason = run_qemu(command, args.timeout)

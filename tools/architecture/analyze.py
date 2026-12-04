@@ -21,17 +21,22 @@ def run(arguments, **options):
 def prepare(scope):
     entries = []
     if scope == 'host':
-        run(['cmake', '-S', 'test', '-B', 'test/build/cmake', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'])
-        entries = json.loads((ROOT / 'test/build/cmake/compile_commands.json').read_text())
+        run(['cmake', '-S', 'test', '-B', 'build/host', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'])
+        entries = json.loads((ROOT / 'build/host/compile_commands.json').read_text())
     else:
         output = run(['make', '-Bn', 'all'], capture_output=True, text=True).stdout
-        source_prefixes = ('kernel/', 'drivers/', 'lib/') if scope == 'kernel' else (scope + '/',)
+        source_prefixes = ('kernel/', 'lib/') if scope == 'kernel' else (scope + '/',)
         for line in output.splitlines():
+            if ' -c ' not in line:
+                continue
             args = shlex.split(line)
             if not args or not args[0].endswith('gcc') or '-c' not in args:
                 continue
             source = args[args.index('-c') + 1]
             if not source.endswith('.c') or not source.startswith(source_prefixes):
+                continue
+            output_path = args[args.index('-o') + 1] if '-o' in args else ''
+            if scope == 'kernel' and output_path.startswith('build/user/'):
                 continue
             entries.append({'directory': str(ROOT), 'file': str(ROOT / source), 'arguments': args})
     if not entries:
@@ -141,7 +146,7 @@ def main():
         executable = shutil.which('clang-uml') or str(CACHE / 'clang-uml/usr/bin/clang-uml')
         config = destination / '.clang-uml'
         sources = '\n'.join('      - ' + json.dumps(entry['file']) for entry in entries)
-        include_paths = json.dumps(['kernel', 'drivers', 'lib', 'include', 'user', 'test'])
+        include_paths = json.dumps(['kernel', 'lib', 'include', 'user', 'test'])
         config.write_text(f'compilation_database_dir: {json.dumps(str(destination))}\noutput_directory: {json.dumps(str(destination))}\ndiagrams:\n  includes:\n    type: include\n    relative_to: {json.dumps(str(ROOT))}\n    include:\n      paths: {include_paths}\n    glob:\n{sources}\n  modules:\n    type: package\n    package_type: directory\n    relative_to: {json.dumps(str(ROOT))}\n    include:\n      paths: {include_paths}\n    glob:\n{sources}\n')
         environment = os.environ.copy()
         environment['LD_LIBRARY_PATH'] = str(CACHE / 'clang-uml/usr/lib/x86_64-linux-gnu') + ':' + environment.get('LD_LIBRARY_PATH', '')

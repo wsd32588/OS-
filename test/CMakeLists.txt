@@ -59,7 +59,7 @@ file(GLOB TINYOS_TEST_SOURCES CONFIGURE_DEPENDS LIST_DIRECTORIES false
 )
 add_executable(tinyos_tests ${TINYOS_TEST_SOURCES})
 add_executable(tinyos_console_fd_tests console_fd/main.cpp host_support.cpp)
-add_executable(tinyos_matvec_tests test_matvec.c "${TINYOS_SOURCE_DIR}/user/matvec.c")
+add_executable(tinyos_matvec_tests test_matvec.c "${TINYOS_SOURCE_DIR}/user/matvec/matvec.c")
 set_target_properties(tinyos_matvec_tests PROPERTIES
     C_STANDARD 11
     C_STANDARD_REQUIRED YES
