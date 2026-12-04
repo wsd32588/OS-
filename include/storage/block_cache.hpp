@@ -68,20 +68,20 @@ public:
      * destination.size() 必须等于 512；成功返回 0，失败返回 -1。
      * 失败时不保证 destination 内容。
      */
-    int read(std::uint64_t sector, std::span<unsigned char> destination) noexcept;
+    [[nodiscard]] int read(std::uint64_t sector, std::span<unsigned char> destination) noexcept;
 
     /*
      * 写入一个完整扇区到缓存槽。
      * 只修改缓存，不立即写盘；真正落盘由后续 flush() 或换槽触发。
      * 成功返回 0，失败返回 -1。
      */
-    int write(std::uint64_t sector, std::span<const unsigned char> source) noexcept;
+    [[nodiscard]] int write(std::uint64_t sector, std::span<const unsigned char> source) noexcept;
 
     /*
      * 把当前脏槽写回设备。
      * 槽不脏时直接返回 0；写失败返回 -1 并保留 dirty_，允许重试。
      */
-    int flush() noexcept;
+    [[nodiscard]] int flush() noexcept;
 
     // 丢弃干净槽里的副本，让下次读取重新访问设备。
     void invalidate_clean() noexcept;

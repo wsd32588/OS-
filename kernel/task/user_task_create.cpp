@@ -8,6 +8,7 @@
 #include "mm/user_memory.h"
 #include "process/process.hpp"
 #include "process/bind.hpp"
+#include "runtime/panic.h"
 #include "task/private/task.hpp"
 #include "task/private/task_table.hpp"
 #include "console/console_service.hpp"
@@ -51,6 +52,58 @@ int discard_fork_candidate(UserAddressSpace& candidate) {
     return -1;
 }
 } // namespace
+
+int create_thread(
+    TaskTable& table,
+    Process& process,
+    uintptr_t entry,
+    uintptr_t stack_top,
+    uintptr_t argument
+) {
+    const int slot = process.find_empty_thread();
+    if (slot < 0) {
+        return -1;
+    }
+
+    const Sv39PageTable* root = process.root();
+    if (root == nullptr || entry == 0 || (entry & 1U) != 0 ||
+        stack_top < SV39_PAGE_SIZE || (stack_top & (SV39_PAGE_SIZE - 1U)) != 0) {
+        return -1;
+    }
+
+    uint64_t physical_address{};
+    uint64_t flags{};
+    constexpr uint64_t kCodeFlags = SV39_PTE_U | SV39_PTE_X;
+    if (root->query(entry, &physical_address, &flags) != SV39_OK ||
+        (flags & kCodeFlags) != kCodeFlags) {
+        return -1;
+    }
+
+    const uintptr_t stack_base = stack_top - SV39_PAGE_SIZE;
+    if (process.allocate_thread_stack(stack_base) != SV39_OK) {
+        return -1;
+    }
+
+    task* thread = nullptr;
+    const int thread_id = table.allocate(TASK_KIND_USER, &thread, &process);
+    if (thread_id < 0) {
+        if (process.release_thread_stack(stack_base) != SV39_OK) {
+            PANIC_KERNEL("thread stack rollback failed");
+        }
+        return -1;
+    }
+
+    thread->context.frame->sepc = entry;
+    thread->context.frame->sp = stack_top;
+    thread->context.frame->a0 = argument;
+    thread->context.frame->sstatus = kSstatusSpie;
+    thread->context.frame->gp = 0;
+    thread->user_stack_base = stack_base;
+    if (!process.set_tid(slot, thread_id)) {
+        PANIC_KERNEL("thread exit record registration failed");
+    }
+    return thread_id;
+}
 
 int create(
     TaskTable& table,

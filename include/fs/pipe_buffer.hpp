@@ -13,9 +13,9 @@ class PipeBuffer {
 public:
     static constexpr std::size_t kCapacity = 256;
 
-    long write(std::span<const unsigned char> source) noexcept;
-    long read_current(std::span<unsigned char> destination) const noexcept;
-    int commit_read(std::size_t count) noexcept;
+    [[nodiscard]] long write(std::span<const unsigned char> source) noexcept;
+    [[nodiscard]] long read_current(std::span<unsigned char> destination) const noexcept;
+    [[nodiscard]] int commit_read(std::size_t count) noexcept;
     void close_read_end() noexcept;
     void close_write_end() noexcept;
 

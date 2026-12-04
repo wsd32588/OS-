@@ -17,6 +17,8 @@ uint64_t sv39_read_satp(void);
  * 地址必须是 canonical 且按页对齐。
  */
 int sv39_flush_page(uint64_t virtual_address);
+/* Synchronize leaf and non-leaf PTE changes on the current hart. */
+void sv39_flush_all(void);
 #ifdef __cplusplus
 }
 #endif

@@ -148,4 +148,33 @@ user_pipe:
     ecall
     ret
 
+.global user_create_thread
+user_create_thread:
+    li a7, SYSCALL_CREATE_THREAD
+    ecall
+    ret
+
+.global user_waittid
+user_waittid:
+    li a7, SYSCALL_WAITTID
+    ecall
+    ret
+
+.global user_waittid_blocking
+user_waittid_blocking:
+    li a7, SYSCALL_WAITTID_BLOCKING
+    ecall
+    ret
+
+.global user_mutex_lock
+user_mutex_lock:
+    li a7, SYSCALL_MUTEX_LOCK
+    ecall
+    ret
+
+.global user_mutex_unlock
+user_mutex_unlock:
+    li a7, SYSCALL_MUTEX_UNLOCK
+    ecall
+    ret
 .section .note.GNU-stack, "", @progbits

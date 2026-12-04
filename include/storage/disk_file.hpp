@@ -11,7 +11,7 @@ namespace tinyos::storage {
 struct DiskInode;
 
 // 读取并解码普通文件的 inode。成功返回 0，失败返回 -1，并保留 out。
-int read_disk_file_inode(
+[[nodiscard]] int read_disk_file_inode(
     BlockCache& cache,
     const SuperblockLayout& layout,
     std::uint32_t inode_id,
@@ -46,7 +46,7 @@ int read_disk_file_inode(
  *   3. 检查空目标/EOF，将所需内容逐扇区读入暂存区；
  *   4. 读盘全部成功后交付 min(文件剩余, 目标容量, 512) 字节。
  */
-long read_disk_file_at(
+[[nodiscard]] long read_disk_file_at(
     BlockCache& cache,
     const SuperblockLayout& layout,
     std::uint32_t inode_id,
@@ -54,13 +54,13 @@ long read_disk_file_at(
     std::span<unsigned char> destination
 ) noexcept;
 
-int initialize_empty_file_inode(
+[[nodiscard]] int initialize_empty_file_inode(
     BlockCacheIO io,
     const SuperblockLayout& layout,
     std::uint32_t inode_id
 ) noexcept;
 
-StorageErrorCode write_empty_disk_file(
+[[nodiscard]] StorageErrorCode write_empty_disk_file(
     BlockCacheIO io,
     const SuperblockLayout& layout,
     std::uint32_t inode_id,

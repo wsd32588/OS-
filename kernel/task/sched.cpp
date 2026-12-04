@@ -8,6 +8,9 @@
 #include "drivers/uart.h"
 #include "task/private/task_table.hpp"
 #include "task/private/user_task.hpp"
+#include "task/task_exit_result.h"
+#include "task/syscall.h"
+#include "mm/user_access.h"
 #include "fs/file_syscall.hpp"
 
 
@@ -441,7 +444,8 @@ int sched_exec_current(
     uintptr_t user_argument
 ) {
     task* current = current_user_task_for_syscall(frame);
-    if (current == nullptr) {
+    if (current == nullptr ||
+        g_task_table.has_other_live_task(*current)) {
         return -1;
     }
 
@@ -454,7 +458,8 @@ int sched_exec_path(
     uint64_t path_length, uintptr_t user_argument
 ) {
     task* current = current_user_task_for_syscall(frame);
-    if (current == nullptr) {
+    if (current == nullptr ||
+        g_task_table.has_other_live_task(*current)) {
         return -1;
     }
     return tinyos::user_task::exec_path(
@@ -469,7 +474,8 @@ int sched_exec_path_args(
     uintptr_t argv_address, uint64_t argc
 ) {
     task* current = current_user_task_for_syscall(frame);
-    if (current == nullptr) {
+    if (current == nullptr ||
+        g_task_table.has_other_live_task(*current)) {
         return -1;
     }
     return tinyos::user_task::exec_path_args(
@@ -534,22 +540,148 @@ int sched_configure_user_reaper(int reaper_pid) {
     return 0;
 }
 
+long sched_create_thread(
+    struct trap_frame* frame,
+    uintptr_t entry,
+    uintptr_t stack_top,
+    uintptr_t argument
+) {
+    struct task* current = current_user_task_for_syscall(frame);
+    if (current == nullptr) {
+        return -1;
+    }
+
+    return tinyos::user_task::create_thread(
+        g_task_table, *current->proc, entry, stack_top, argument);
+}
+
+long sched_waittid(trap_frame* frame, long tid, uintptr_t result_address) {
+    task* current = current_user_task_for_syscall(frame);
+    if (current == nullptr || tid < 0 || tid > __INT_MAX__ ||
+        tid == current->task_id) {
+        return -1;
+    }
+
+    auto* record = current->proc->thread_exit_record(static_cast<int>(tid));
+    if (record == nullptr) {
+        return -1;
+    }
+
+    TaskExitResult result{};
+    switch (record->info.reason) {
+    case TASK_EXIT_NONE:
+        return SYSCALL_ERR_WOULD_BLOCK;
+    case TASK_EXIT_REQUESTED:
+        result.reason = TASK_RESULT_REQUESTED;
+        result.status = record->info.status;
+        break;
+    case TASK_EXIT_FAULT:
+        result.reason = TASK_RESULT_FAULT;
+        result.fault_scause = record->info.fault_scause;
+        break;
+    default:
+        return -1;
+    }
+
+    if (user_copy_to(current->proc->root(), result_address,
+                     &result, sizeof(result)) != SV39_OK) {
+        return -1;
+    }
+
+    *record = {};
+    return tid;
+}
+
+trap_frame* sched_waittid_blocking(
+    trap_frame* frame, long tid, uintptr_t result_address
+) {
+    if (frame == nullptr) {
+        return nullptr;
+    }
+
+    const long result = sched_waittid(frame, tid, result_address);
+    if (result != SYSCALL_ERR_WOULD_BLOCK) {
+        frame->a0 = static_cast<unsigned long>(result);
+        return frame;
+    }
+
+    // 返回 -2 表示调用者已校验，且目标仍活着。
+    task* current = current_user_task_for_syscall(frame);
+    current->waiting_tid = static_cast<int>(tid);
+    current->state = TASK_BLOCKED;
+
+    frame->sepc -= 4;
+    return sched_reschedule(frame);
+}
+
+static void wake_mutex_waiters(const tinyos::Process& process) {
+    for (int i = 0; i < g_task_table.high_water(); ++i) {
+        task* waiter = g_task_table.at(i);
+        if (waiter->state == TASK_BLOCKED && waiter->proc == &process &&
+            waiter->waiting_for_mutex) {
+            waiter->waiting_for_mutex = false;
+            waiter->state = TASK_READY;
+        }
+    }
+}
+
 static struct trap_frame* finish_user_task(
     struct trap_frame* frame,
     TaskExitReason reason,
     long status
 ) {
-    struct task* task = current_user_task_for_syscall(frame);
-    if (task == nullptr) {
+    task* exiting = current_user_task_for_syscall(frame);
+    if (exiting == nullptr) {
         return frame;
     }
     const int exited_slot = current_task;
     tinyos::user_task::finish(
-        g_task_table, *task, *frame, g_kernel_root,
+        g_task_table, *exiting, *frame, g_kernel_root,
         g_user_reaper_id, reason, status);
+
+    if (exiting->proc->abandon_mutex(exiting->task_id)) {
+       wake_mutex_waiters(*exiting->proc);
+    }
+
+    for (int i = 0; i < g_task_table.high_water(); ++i) {
+        task* waiter = g_task_table.at(i);
+        if (waiter->state == TASK_BLOCKED &&
+            waiter->proc == exiting->proc &&
+            waiter->waiting_tid == exiting->task_id) {
+            waiter->waiting_tid = -1;
+            waiter->state = TASK_READY;
+        }
+    }
     struct trap_frame* next_frame = sched_reschedule(frame);
     g_pending_recycle_slot = exited_slot;
     return next_frame;
+}
+
+trap_frame* sched_mutex(trap_frame* frame, ThreadState state) {
+    if (frame == nullptr) {
+        return nullptr;
+    }
+
+    task* current = current_user_task_for_syscall(frame);
+    if (current == nullptr) {
+        frame->a0 = static_cast<unsigned long>(-1);
+        return frame;
+    }
+
+    const int result = current->proc->mutex(current->task_id, state);
+    if (state == MUTEX_LOCK && result == SYSCALL_ERR_WOULD_BLOCK) {
+        current->waiting_for_mutex = true;
+        current->state = TASK_BLOCKED;
+        frame->sepc -= 4;
+        return sched_reschedule(frame);
+    }
+
+    if (state == MUTEX_UNLOCK && result == 0) {
+        wake_mutex_waiters(*current->proc);
+    }
+
+    frame->a0 = static_cast<unsigned long>(result);
+    return frame;
 }
 
 void sched_recycle_pending_task(void) {

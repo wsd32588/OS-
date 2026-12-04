@@ -48,14 +48,14 @@ public:
     size_t reference_count() const noexcept;
     // 读取待交付的字节。暂时为空返回 -2，EOF 或零长度返回 0。
     // 正数结果在交付后由 commit_read 提交。
-    long read_current(std::span<unsigned char> destination) const noexcept;
-    int commit_read(size_t count) noexcept;
+    [[nodiscard]] long read_current(std::span<unsigned char> destination) const noexcept;
+    [[nodiscard]] int commit_read(size_t count) noexcept;
 
     OpenFileAccess access() const noexcept;
     bool can_read() const noexcept;
     bool can_write() const noexcept;
     OpenFileKind kind() const noexcept;
-    long write(std::span<const unsigned char> source) noexcept;
+    [[nodiscard]] long write(std::span<const unsigned char> source) noexcept;
 
 private:
     friend class OpenFilePool;
@@ -78,15 +78,15 @@ public:
     OpenFilePool (OpenFilePool&&) = delete;
     OpenFilePool& operator=(OpenFilePool&&) = delete;
 
-    OpenFile* acquire_console(
+    [[nodiscard]] OpenFile* acquire_console(
         OpenFileAccess access = OpenFileAccess::ReadWrite
     ) noexcept;
-    OpenFile* acquire(const BuiltinFile& file) noexcept;
-    OpenFile* acquire_disk(
+    [[nodiscard]] OpenFile* acquire(const BuiltinFile& file) noexcept;
+    [[nodiscard]] OpenFile* acquire_disk(
         const DiskFile& file, OpenFileAccess access = OpenFileAccess::ReadOnly
     ) noexcept;
-    bool acquire_pipe(OpenFile*& reader, OpenFile*& writer) noexcept;
-    bool retain(OpenFile* file) noexcept;
+    [[nodiscard]] bool acquire_pipe(OpenFile*& reader, OpenFile*& writer) noexcept;
+    [[nodiscard]] bool retain(OpenFile* file) noexcept;
     void release(OpenFile* file) noexcept;
     size_t in_use() const noexcept;
 

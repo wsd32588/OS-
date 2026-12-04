@@ -21,10 +21,13 @@ struct task {
 
     void (*entry)(void);
     int task_id;
+    int waiting_tid{-1};
     enum task_state state;
     enum task_kind kind;
     unsigned long sleep_ticks;
+    uintptr_t user_stack_base{};
     tinyos::Process* proc;
+    bool waiting_for_mutex{};
 
     constexpr task()  = default;
 

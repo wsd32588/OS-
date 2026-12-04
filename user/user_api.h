@@ -41,6 +41,14 @@ long user_exec_path_args(
 long user_dup2(long source_fd, long target_fd);
 long user_read_disk_dir(uint64_t index, char* name);
 long user_pipe(int out_fds[2]);
+/* Maps one stack page below page-aligned stack_top. The entry calls user_exit.
+ * Returns the new task ID or -1.
+ */
+long user_create_thread(uintptr_t entry, uintptr_t stack_top, uintptr_t argument);
+long user_waittid(long tid, TaskExitResult* result);
+long user_waittid_blocking(long tid, TaskExitResult* result);
+long user_mutex_lock(void);
+long user_mutex_unlock(void);
 #ifdef __cplusplus
 [[noreturn]] void user_exit(long status);
 #else

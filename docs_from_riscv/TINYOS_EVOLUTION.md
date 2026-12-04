@@ -1,6 +1,6 @@
 # TinyOS 改造路线图
 
-更新：2026-11-30。
+更新：2026-12-04。
 
 > 快速导航：[TinyOS 架构与函数索引](tinyos/TINYOS_ARCHITECTURE.md)
 
@@ -21,7 +21,17 @@
 
 冻结文档 §5.1 的原生 C++ 编译与系统自举继续保留为长期目标。虚拟线程批次执行、隔离与恢复（S2/S3），以及 §5.2 起的编译器设计与工具链（S4）留待后续独立推进。
 
+2026-12-02 记录了 S2/S3 的首个实验计划，从 MathLab 宿主分块验证按批派发、负载调整与中止恢复。 [虚线程批次设计快照](tinyos/VIRTUAL_THREAD_BATCH_PLAN.md)
+
 ## 当前状态
+
+第七章 [B58 单管道](tinyos/BATCH58_SHELL_PIPE.md) 已完成固定 P0 和三题归档。连续六次管道和两个子进程的收集均已复验。接下来确定本章信号范围。第七章收尾后再按[工程迁移方案](tinyos/POST_CH7_MIGRATION.md)整理构建、用户程序、公共接口及内存与任务模块。
+
+第八章已用正式 syscall 25 验证同进程线程创建、共享 FD 和栈复用。[BATCH55](tinyos/BATCH55_WAITTID.md#固定-p0-结果) 的非阻塞 `waittid` 通过固定 P0，旧任务槽复用后仍可按原 TID 收集结果。三道理解题已归档。
+
+[BATCH56](tinyos/BATCH56_BLOCKING_WAITTID.md#固定-p0-结果) 的阻塞等待通过固定 P0，线程退出后按目标 TID 唤醒等待者并交付结果。三道理解题已归档。
+
+[BATCH57](tinyos/BATCH57_PROCESS_MUTEX.md) 的进程内互斥锁已通过固定 P0。解锁后等待者醒来重试，持锁者退出后等待者收到错误。三道理解题已归档。
 
 第六章验收后已收拢 `mm`、`task`、`fs` 的共用逻辑。进程通过 `UserAddressSpace::empty()` 检查地址空间资源，FD 系统调用共用调度入口，磁盘 `open` 和 `exec` 使用同一套文件定位。宿主、进程和 B49 至 B51 回归通过。[收尾记录](../MEMORY.MD#第六章收尾整理2026-11-26)
 
@@ -246,7 +256,7 @@ TinyOS 已能从内置文件系统和只读磁盘向用户态交付普通文件�
 
 ### rCore 第 7 章进程间通信与 I/O 重定向
 
-TinyOS 已有标准 FD、命令行参数、`dup2` 和 `<` 输入重定向。BATCH53 完成内存字节流验收，BATCH54 完成两端 FD 的宿主与 QEMU 验收，随后接 shell `|`。 [BATCH53 固定 P0](tinyos/BATCH53_PIPE_BUFFER.md#固定-p0-通过2026-11-29) · [BATCH54 固定 P0](tinyos/BATCH54_PIPE_FDS.md#固定-p0-通过2026-11-30) · [TinyOS 第七章导读](tinyos/PIPE_PRIMER.md) · [rCore 管道](https://rcore-os.cn/rCore-Tutorial-Book-v3/chapter7/2pipe.html)
+TinyOS 已有标准 FD、命令行参数、`dup2` 和 `<` 输入重定向。BATCH53 完成内存字节流验收，BATCH54 完成两端 FD 的宿主与 QEMU 验收，BATCH58 已完成 shell 单管道接线及收集。 [BATCH53 固定 P0](tinyos/BATCH53_PIPE_BUFFER.md#固定-p0-通过2026-11-29) · [BATCH54 固定 P0](tinyos/BATCH54_PIPE_FDS.md#固定-p0-通过2026-11-30) · [TinyOS 第七章导读](tinyos/PIPE_PRIMER.md) · [rCore 管道](https://rcore-os.cn/rCore-Tutorial-Book-v3/chapter7/2pipe.html)
 
 2026-11-29，作者调整下一版对象模型，采用局部 `Bind`，明确进程、执行实体、资源的职责，按具体验证路径渐进迁移。首个样本是现有的同步 FD 读。 [对象模型与迁移路线](tinyos/OBJECT_MODEL_MIGRATION.md)
 

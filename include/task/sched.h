@@ -8,6 +8,7 @@
 
 typedef struct Sv39PageTable Sv39PageTable;
 typedef struct UserAddressSpace UserAddressSpace;
+typedef struct TaskExitResult TaskExitResult;
 
 struct trap_frame;
 
@@ -64,10 +65,21 @@ int task_create_user(
 );
 
 long sched_file_syscall(struct trap_frame* frame);
+long sched_create_thread(
+    struct trap_frame* frame, uintptr_t entry, uintptr_t stack_top, uintptr_t argument
+);
+long sched_waittid(
+    struct trap_frame* frame, long tid, uintptr_t result_address);
+
+struct trap_frame* sched_waittid_blocking(
+    struct trap_frame* frame, long tid, uintptr_t result_address);
 const Sv39PageTable* sched_current_user_root(void);
 
 #ifdef __cplusplus
 }
+
+enum ThreadState : int;
+struct trap_frame* sched_mutex(struct trap_frame* frame, ThreadState state);
 #endif
 
 #endif

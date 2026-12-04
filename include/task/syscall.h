@@ -26,7 +26,12 @@
 #define SYSCALL_OPEN_FLAGS              22
 #define SYSCALL_READ_DISK_DIR           23
 #define SYSCALL_PIPE                    24
+#define SYSCALL_CREATE_THREAD           25
+#define SYSCALL_WAITTID                 26
+#define SYSCALL_WAITTID_BLOCKING        27
 #define SYSCALL_DISK_DIR_NAME_BYTES     28
+#define SYSCALL_MUTEX_LOCK              29
+#define SYSCALL_MUTEX_UNLOCK            30
 #define SYSCALL_WRITE_MAX               256
 #define SYSCALL_READ_MAX                256
 #define SYSCALL_READ_FILE_MAX           SYSCALL_READ_MAX

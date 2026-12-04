@@ -54,6 +54,8 @@ extern "C" int sv39_flush_page(uint64_t address) {
     return result;
 }
 
+extern "C" void sv39_flush_all(void) {}
+
 extern "C" void uart_puts(const char *text) {
     std::fputs(text, stderr);
 }

@@ -155,4 +155,17 @@ int TaskTable::allocate(task_kind kind, task** task_out, Process* existing_proce
     return task_id;
 }
 
+bool TaskTable::has_other_live_task(const task& current) const noexcept {
+    if (current.proc == nullptr) {
+        return false;
+    }
+
+    return tasks_.find_if(high_water_, [&current](const task& other) {
+        return &other != &current && other.proc == current.proc &&
+               (other.state == TASK_READY ||
+                other.state == TASK_RUNNING ||
+                other.state == TASK_BLOCKED);
+    }) >= 0;
+}
+
 }

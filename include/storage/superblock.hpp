@@ -64,7 +64,7 @@ struct SuperblockLayout {
  *   - total_sectors 必须等于设备实际扇区数；
  *   - 超级块 + 四个区间的总扇区数必须正好等于 total_sectors。
  */
-int decode_superblock(
+[[nodiscard]] int decode_superblock(
     std::span<const unsigned char> bytes,
     std::uint64_t device_sector_count,
     SuperblockLayout& out

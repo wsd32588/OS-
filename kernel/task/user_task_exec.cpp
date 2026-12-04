@@ -322,12 +322,14 @@ int exec_impl(
 
     current.proc->adopt(candidate);
     frame = fresh_frame;
+    current.user_stack_base = 0;
 
     result = sv39_activate(current.proc->root());
     if (result != SV39_OK) {
         exec_commit_fail("exec: activate new root failed\n");
     }
 
+    current.proc->reset_mutex();
     return 0;
 }
 } // namespace

@@ -33,7 +33,7 @@ namespace tinyos::storage {
  *   - data_sector_count 为 0 或超过 4096；
  *   - 数据区已经没有空闲 bit。
  */
-int allocate_data_bit(
+[[nodiscard]] int allocate_data_bit(
     std::span<unsigned char> bitmap,
     std::uint32_t data_sector_count,
     std::uint32_t& out_bit
@@ -51,13 +51,13 @@ int allocate_data_bit(
  *   - bit_index 越界；
  *   - bit_index 本来就是 0（重复释放）。
  */
-int free_data_bit(
+[[nodiscard]] int free_data_bit(
     std::span<unsigned char> bitmap,
     std::uint32_t data_sector_count,
     std::uint32_t bit_index
 ) noexcept;
 
-int allocate_inode_bit(
+[[nodiscard]] int allocate_inode_bit(
     std::span<unsigned char> bitmap,
     const SuperblockLayout& layout,
     std::uint32_t& out_inode_id

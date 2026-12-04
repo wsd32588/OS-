@@ -4,17 +4,12 @@
 #include "arch/riscv/vm_arch.h"
 #include "drivers/uart.h"
 #include "process/process.hpp"
+#include "runtime/panic.h"
 #include "task/private/task.hpp"
 #include "task/private/task_table.hpp"
 
 namespace tinyos::user_task {
 namespace {
-/*
-bool is_child_of(const task& candidate, int parent_id) noexcept {
-    return candidate.state != TASK_UNUSED && candidate.kind == TASK_KIND_USER &&
-           candidate.proc != nullptr && candidate.proc->parent_id() == parent_id;
-}
-*/
 
 bool has_exit_reason(TaskExitReason reason) noexcept {
     return reason == TASK_EXIT_REQUESTED || reason == TASK_EXIT_FAULT;
@@ -136,15 +131,25 @@ void finish(
     long status
 ) {
     current.state = TASK_DEAD;
+    const TaskExitInfo exit_info{
+        .reason = reason,
+        .status = reason == TASK_EXIT_REQUESTED ? status : 0,
+        .fault_scause = reason == TASK_EXIT_FAULT ? frame.scause : 0,
+    };
 
-    for (int i = 0; i < table.high_water(); ++i) {
-        const task& other = *table.at(i);
-        if (other.proc == current.proc &&
-            (other.state == TASK_READY ||
-            other.state == TASK_RUNNING ||
-            other.state == TASK_BLOCKED)) {
-            return;
+    if (table.has_other_live_task(current)) {
+        if (current.user_stack_base != 0) {
+            const int result =
+                current.proc->release_thread_stack(current.user_stack_base);
+            if (result != SV39_OK) {
+                PANIC_KERNEL("thread stack release failed");
+            }
         }
+
+        if (auto* info = current.proc->thread_exit_info(current.task_id); info != nullptr) {
+            *info = exit_info;
+        }
+        return;
     }
     const int current_pid = current.proc->pid();
     const bool is_reaper = current_pid == reaper_pid;
@@ -167,13 +172,7 @@ void finish(
         reparent_children(current_pid, reaper_pid, table);
     }
 
-    current.proc->record_exit(
-        TaskExitInfo{
-            .reason = reason,
-            .status = reason == TASK_EXIT_REQUESTED ? status : 0,
-            .fault_scause = reason == TASK_EXIT_FAULT ? frame.scause : 0
-        }
-    );
+    current.proc->record_exit(exit_info);
 
     if (reason == TASK_EXIT_FAULT) {
         uart_puts("\n[user fault]\n");

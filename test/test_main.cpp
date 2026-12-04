@@ -11,6 +11,7 @@
 int test_user_page_collection();
 int test_user_address_space();
 int test_task_table();
+int test_resource_slots();
 int test_builtin_fs();
 int test_file_syscall();
 int test_open_file();
@@ -59,6 +60,10 @@ int main(void) {
     }
 
     if (test_task_table() != 0) {
+        return EXIT_FAILURE;
+    }
+
+    if (test_resource_slots() != 0) {
         return EXIT_FAILURE;
     }
 

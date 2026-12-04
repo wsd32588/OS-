@@ -1,12 +1,14 @@
 # TinyOS 改造批次索引
 
-更新：2026-11-26。这里的编号只用于 TinyOS 改造线，独立于 [rCore 学习批次](../../experiments/rcore-learning/README.md)。
+更新：2026-12-04。这里的编号只用于 TinyOS 改造线，独立于 [rCore 学习批次](../../experiments/rcore-learning/README.md)。
 
 > 快速导航：[TinyOS 架构与函数索引](TINYOS_ARCHITECTURE.md)
 >
 > 文件系统入门：[FILESYSTEM_PRIMER.md](FILESYSTEM_PRIMER.md)
 >
 > 第七章管道入门 [PIPE_PRIMER.md](PIPE_PRIMER.md)
+
+[第七章后的工程迁移方案](POST_CH7_MIGRATION.md) 已拟定，实施排在第七章验收之后。
 
 每个完整批次只使用一份文档，在其中持续维护任务、接口、修改记录、验证和问答。总路线见 [TINYOS_EVOLUTION.md](../TINYOS_EVOLUTION.md)。
 
@@ -68,10 +70,22 @@
 | [BATCH52](BATCH52_LIST_DISK_ROOT.md) | 2026-11-26—28 | `ls /disk` 枚举磁盘根目录，固定 P0 通过，三题已归档 |
 | [BATCH53](BATCH53_PIPE_BUFFER.md) | 2026-11-28—29 | 管道缓冲区与两端状态，固定 P0 通过，三题已归档 |
 | [BATCH54](BATCH54_PIPE_FDS.md) | 2026-11-29—30 | 创建一对管道 FD，固定 P0 通过，三题已归档 |
+| [BATCH55](BATCH55_WAITTID.md) | 2026-12-01—02 | 同进程线程退出结果与非阻塞 `waittid`，固定 P0 通过，三题已归档 |
+| [BATCH56](BATCH56_BLOCKING_WAITTID.md) | 2026-12-02 | 阻塞等待线程退出，固定 P0 通过，三题已归档 |
+| [BATCH57](BATCH57_PROCESS_MUTEX.md) | 2026-12-03 | 进程内阻塞互斥锁，固定 P0 通过，三题已归档 |
+| [BATCH58](BATCH58_SHELL_PIPE.md) | 2026-12-03—04 | shell 单管道，固定 P0 通过，三题已归档 |
 
-最近完整归档 **BATCH54**。管道 FD 固定 P0 和三题集中澄清均已完成。
+最近完整归档 **BATCH58**。下一步确定第七章的信号范围。
 
 ## 当前批次与近期归档
+
+[BATCH58 在 shell 中连接两个前台命令](BATCH58_SHELL_PIPE.md) 固定 P0 通过，延迟写入和两个孩子的收集均已验证，三题已归档。
+
+[BATCH57 进程内阻塞互斥锁](BATCH57_PROCESS_MUTEX.md) 用共享计数验证持锁抢占、解锁唤醒和持锁线程退出。
+
+[BATCH56 阻塞等待线程退出](BATCH56_BLOCKING_WAITTID.md#固定-p0-结果) 固定 P0 通过。QEMU 验证等待者跨两个 tick 保持阻塞，目标退出才唤醒并交付结果。
+
+[BATCH55 按 TID 收集线程退出结果](BATCH55_WAITTID.md#固定-p0-结果) 已通过固定 P0。QEMU 验证执行槽和栈复用后仍能按原 TID 收集一次，进程槽复用时记录表为空。
 
 [BATCH54 给管道接上一对 FD](BATCH54_PIPE_FDS.md#固定-p0-通过2026-11-30) 已通过固定 P0。QEMU 验证了 `user_pipe()`、父子进程继承、最后写端关闭后的 EOF，以及结果写回失败回收两端。三题已归档，后续接 shell 的单个 `|`。
 

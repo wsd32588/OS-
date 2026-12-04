@@ -66,3 +66,7 @@ int sv39_flush_page(uint64_t virtual_address) {
 
     return SV39_OK;
 }
+
+void sv39_flush_all(void) {
+    asm volatile("sfence.vma zero, zero" ::: "memory");
+}

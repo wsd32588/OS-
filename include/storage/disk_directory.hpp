@@ -27,21 +27,21 @@ namespace tinyos::storage {
  *
  * 注意：目前不递归解析子目录，也不做路径分量拆分。
  */
-int lookup_root_file(
+[[nodiscard]] int lookup_root_file(
     BlockCache& cache,
     const SuperblockLayout& layout,
     std::span<const char> name,
     std::uint32_t& out_inode_id
 ) noexcept;
 
-int create_empty_root_file(
+[[nodiscard]] int create_empty_root_file(
     BlockCacheIO io,
     const SuperblockLayout& layout,
     std::span<const char> name,
     std::uint32_t& out_inode_id
 ) noexcept;
 
-int read_root_directory_entry(
+[[nodiscard]] int read_root_directory_entry(
     BlockCache& cache, const SuperblockLayout& layout,
     std::uint64_t index, std::span<char> out_name
 ) noexcept;

@@ -12,8 +12,9 @@ namespace tinyos {
  *   - generation 或过期句柄判断。
  *
  * 因此：
- *   FixedSlots 适合作为底层存储；
- *   ResourceSlots 在其上增加占用状态和资源生命周期。
+ *   FixedSlots 适合作为底层稳定存储；
+ *   ResourceSlots 采用类似的稳定槽思路，并自行增加占用状态、
+ *   generation 和资源生命周期。
  *
  * 槽对象地址在整个 FixedSlots 生命周期内保持不变，调用方不能在
  * 资源仍被引用时搬移或复制这个容器。at() 返回的 T* 只表示当前槽

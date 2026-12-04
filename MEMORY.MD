@@ -1,12 +1,28 @@
 # TinyOS 项目记忆
 
-最后更新：2026-12-01
+最后更新：2026-12-04
 
 ## 项目推进安排（2026-11-25）
+
+2026-12-04 作者强调模块化服务于人的控制极限与系统的可控复杂度。按一次真实修改需要同时理解、同步和验证的关联状态来审视边界，也计入 AI 重建上下文的成本。 [迁移判断依据](docs_from_riscv/tinyos/POST_CH7_MIGRATION.md#怎样判断边界有效)
+
+2026-12-04 作者确定先补完第七章，再迁移工程结构。已制定[第七章后的工程迁移方案](docs_from_riscv/tinyos/POST_CH7_MIGRATION.md)。分阶段整理构建产物与 Make、用户程序和 shell 命令表、syscall/service 公共接口、mm/映像和执行体归属。用真实调用路径提取泛型，分阶段验证。
+
+B58 shell 单管道固定 P0 通过。同一 QEMU shell 连跑六次均有完整输出；延迟左孩子时观察到右孩子先读空、随后收到全部数据，父 shell 收集两个 PID 后才返回提示符。宿主探针验证 worker 在短写和暂满后继续发送未写出的字节。三道理解题已归档，下一步按章后迁移方案确认第七章的信号范围。 [B58 验收与理解题](docs_from_riscv/tinyos/BATCH58_SHELL_PIPE.md#固定-p0-通过2026-12-04)
 
 当前先回 TinyOS 主线，固定的周二安排已取消。需要做其他项目时可以随时开始，多个项目可以并行推进。
 
 2026-11-30 更新第一版目标。TinyOS 以 rCore 第三版正文为参考推进到第 9 章 I/O 设备管理，同时完成冻结文档 S1 的基础架构。既有 rCore 第 1 至第 4 章独立学习记录保留，后续章节用于指导 TinyOS 的批次。当前接着分清单个任务退出与进程整体退出，实际验证同进程真实线程共享资源。虚拟线程批次执行、恢复及 C++ 工具链自举列入后续阶段，§5.1 保留长期目标。 [第一版范围](docs_from_riscv/TINYOS_EVOLUTION.md#第一版的完成范围) · [对象模型](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md)
+
+2026-12-01 作者允许在设计、架构和实现中尝试激进假设，成熟方案可作为验证基线和回退选项。提出实验时先说明假设、涉及的调用路径和可观察结果，按小批验证。涉及大范围改动的实验先与作者确认目标和范围，再实施。
+
+B55 固定 P0 通过，三道理解题已归档。每进程 4 条定长线程记录，`create_thread()` 登记 TID，`finish()` 保存非最后线程的退出结果，syscall 26 成功写回后释放记录。隔离 QEMU 验证栈和任务槽复用、失败写回重试、单次收集、满四条后恢复容量、外进程 TID 拒绝。修复 `Process::reset()` 遗留旧记录，复验进程槽复用通过。内核构建、4 项 CTest、27 项进程回归和 500 轮槽位压力通过。 [B55 验收](docs_from_riscv/tinyos/BATCH55_WAITTID.md#固定-p0-结果) · [理解题](docs_from_riscv/tinyos/BATCH55_WAITTID.md#5-理解题)
+
+B56 阻塞等待固定 P0 通过，三道理解题已归档。修复 syscall 27 用户包装符号，唤醒时按 TID 匹配并扫描有效任务槽。隔离 QEMU 验证第 5 槽等待者跨两个 tick 保持阻塞，目标退出后接收结果，错误写回可以重试。内核构建、4 项宿主测试及 27 项进程回归通过。 [B56 验收](docs_from_riscv/tinyos/BATCH56_BLOCKING_WAITTID.md#固定-p0-结果) · [理解题](docs_from_riscv/tinyos/BATCH56_BLOCKING_WAITTID.md#5-理解题)
+
+B57 实现及固定 P0 已通过，三道理解题已归档。syscall 29、30 共用 `sched_mutex(frame, state)`。隔离 QEMU 验证持锁阻塞、解锁唤醒并重试、拒绝非持有者解锁及重复加锁。持锁线程退出后，等待者被唤醒并得到 `-1`。另验证同一进程槽复用时锁恢复空闲，失败 exec 保留所有权，成功 exec 后新程序首次加锁成功。内核构建、4 项宿主测试和进程回归通过。 [B57 验收及理解题](docs_from_riscv/tinyos/BATCH57_PROCESS_MUTEX.md)
+
+2026-12-02 已冻结虚线程批次与自主派发的设计方向。实线程任组织者，虚线程在运行中填写修改向量，按依赖逐项或整批提交；组织者按任务种类汇总负载并决定下一批额度。S2 先用 MathLab 宿主分块对照，S3 验证中止、重派与提交。性能收益和策略参数待测。 [虚线程批次设计快照](docs_from_riscv/tinyos/VIRTUAL_THREAD_BATCH_PLAN.md)
 
 ## B54 管道 FD（2026-11-29—30）
 
@@ -29,6 +45,16 @@ B54 后继续对象模型迁移。执行槽和进程槽已独立分配，`task.p
 2026-12-01 作者将 `task_destroy()` 拆成 `finish()` 标记 `TASK_DEAD` 和 `release_process_resources(Process&, kernel_root)` 切回内核页表、关 FD、释放地址空间。现在 `finish()` 扫描同一 `Process` 的活任务，最后一条执行流退出才处理进程收养、退出记录和共享资源释放。隔离 QEMU 用同一个用户程序的参数 1、2 启动 A1、A2，使用独立用户栈。A1 的槽回收时 A2 仍阻塞，父进程 `waitpid` 返回 `-2`；A2 醒来后从原 FD 读到下一字节 `i`，最终父进程仅收集到一次状态 `42`。隔离移除判断后复现过早释放。改后内核构建、4 项 CTest、27 项 QEMU 进程回归和 500 轮压力通过。双任务接线只存在于测试副本，正式创建路径仍是一进程一个用户任务。 [退出判断](kernel/task/user_task_exit.cpp#L138) · [专项日志](.cache/shared-process-exit-s0yzew1u/current-qemu.log) · [进程回归](.cache/process-regression/20261201-005441-11/results.json) · [压力回归](.cache/task-table-stress/20261201-005441-45/results.json)
 
 `TaskTable::allocate()` 已接收可选的 `existing_process`，已有进程分支只分配任务槽和任务 ID。隔离 QEMU 改用正式分配接口，确认任务 ID 2 共享 PID 1 且未占新进程槽，拒绝内核任务挂用户进程、外部进程和空进程槽，A1/A2 的 FD 共享和退出收集继续通过。内核构建、4 项 CTest、27 项 QEMU 进程检查和 500 轮压力通过。正式用户创建入口仍走新建进程分支；后续线程创建需提供独立用户栈和入口现场。 [任务分配](kernel/task/task_table.cpp#L92) · [专项日志](.cache/task-attach-tybpjiih/qemu.log) · [进程回归](.cache/process-regression/20261201-155228-14/results.json) · [压力回归](.cache/task-table-stress/20261201-155230-73/results.json)
+
+`user_task::create_thread()` 已能在已有进程内验证入口页和栈页、分配任务、初始化首次进入 U-mode 的现场并返回任务 ID。调用方提供独立映射的栈并阻止创建期间调度。协作者将栈查询从 `stack_top` 修为 `stack_top - 1`。隔离 QEMU 用上边界紧邻未映射页的栈启动 A2，拒绝栈顶下方未映射及入口页不可执行两种输入，复验同进程共享 FD 与最后退出语义。还原错误检查可复现错误接受。内核构建、4 项 CTest、27 项 QEMU 进程检查和 500 轮压力通过。下一阶段可接独立用户栈的分配与回收，再接用户态线程创建入口。 [线程启动](kernel/task/user_task_create.cpp#L55) · [专项日志](.cache/create-thread-rtknvra7/current-qemu.log) · [进程回归](.cache/process-regression/20261201-165428-14/results.json) · [压力回归](.cache/task-table-stress/20261201-165428-45/results.json)
+
+`create_thread()` 已经能在任务分配前创建一页新的用户栈。协作者修正了旧的预映射检查，以及栈释放时的 VA、物理页和页记录计数。释放先按 VA 解映射，再交还记录中的 PMM 页，压紧页记录。栈映射可能改变中间页表，使用当前 hart 的全量地址翻译刷新。隔离 QEMU 验证任务槽满时恢复 PMM 数和未映射状态、页记录满时仍可释放并重分配、原地址复用后 A2 正常启动并交付状态 42。内核构建、4 项 CTest、27 项 QEMU 进程检查和 500 轮压力通过。当前单页释放已用于创建回滚，下一步把栈 VA 记到任务并接入非最后一条线程的退出路径。 [栈分配与释放](kernel/process/process.cpp#L61) · [专项日志](.cache/thread-stack-lifecycle-eek1lfZU/current-qemu.log) · [进程回归](.cache/process-regression/20261201-214809-25/results.json) · [压力回归](.cache/task-table-stress/20261201-214821-188/results.json)
+
+作者已在 `task.user_stack_base` 记录新栈的 VA，`clear_metadata()` 清零。同进程还有活任务时，`finish()` 释放当前任务的独立用户栈，最后一个任务退出时整进程释放剩余页。隔离 QEMU 验证 A2 先退出后解除映射、归还栈页及空页表共两页，A3 复用同一任务槽和用户栈 VA，A1 与 A3 沿用共享 FD 偏移，父进程只收集一次最终退出码 42。隔离去掉释放调用可以复现栈占用残留。内核构建、4 项 CTest、27 项 QEMU 进程检查和 500 轮压力通过。后续可接实际用户线程创建入口。 [退出释放](kernel/task/user_task_exit.cpp#L139) · [专项日志](.cache/thread-exit-stack-6hr4v6uj/current-qemu.log) · [进程回归](.cache/process-regression/20261201-221058-9/results.json) · [压力回归](.cache/task-table-stress/20261201-221058-45/results.json)
+
+多线程 `exec` 边界已落实。三个调度入口拒绝同进程仍有其他活任务的请求，退出路径复用 `has_other_live_task()`。修正了该判断把调用者和其他进程也算入的问题。隔离 QEMU 验证 A2 阻塞时四个用户 `exec` 调用均失败且旧栈和共享 FD 仍可用；A1 退出后，A2 换到新映像，保留任务 ID 2 和 PID 1，清除旧栈记录，新映像从原 FD 继续读，父进程收集到状态 42。复现旧判断曾错误拒绝最后一条线程的 `exec`。内核构建、4 项 CTest、27 项进程检查和 500 轮压力通过。下一步将 `create_thread()` 接入用户系统调用表。 [活任务查找](kernel/task/task_table.cpp#L158) · [专项日志](.cache/thread-exec-JqdQH9Rb/current-qemu.log) · [进程回归](.cache/process-regression/20261201-223741-15/results.json) · [压力回归](.cache/task-table-stress/20261201-223743-73/results.json)
+
+同进程线程创建已接正式 syscall 25，用户入口为 `user_create_thread(entry, stack_top, argument)`。内核在页对齐的 `stack_top` 下映射一页，入口在 `a0` 接收参数并通过 `user_exit()` 结束。隔离 QEMU 只替换用户程序，从真实 U-mode `ecall` 验证拒绝不可执行入口、非页对齐栈顶和活线程栈地址，A2/A3 复用栈 VA、共享 FD 偏移，父进程一次收集最终退出码 42。内核构建、4 项 CTest、27 项进程检查及 500 轮压力通过。第一阶段同进程真实线程的创建和退出闭环已通过，后续以实际线程等待和同步场景推进。 [用户接口](user/user_api.h#L44) · [专项日志](.cache/thread-syscall-7h8lva_x/qemu.log) · [进程回归](.cache/process-regression/20261201-225913-33/results.json) · [压力回归](.cache/task-table-stress/20261201-225916-83/results.json)
 
 `Process` 已记录 PID，正式构建先复用 `task_id` 的数值。`fork`、`spawn` 返回新进程的 PID，并写入父进程的 PID。启动配置 reaper、退出时的孤儿收养和 `waitpid` 都按 PID 工作。宿主用任务号 `1` 和 PID `73` 验证查找及回收后旧 PID 失效。QEMU 隔离构建用 `PID = task_id + 100` 验证创建、等待和收养。内核构建、4 项 CTest、27 项进程回归及 500 轮槽位压力通过。 [宿主回归](test/test_task_table.cpp#L133) · [进程身份迁移](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md#9-进程操作使用-pid)
 

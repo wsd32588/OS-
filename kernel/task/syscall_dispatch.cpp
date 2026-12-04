@@ -7,7 +7,9 @@
 #include "drivers/uart.h"
 #include "fs/file_syscall.h"
 #include "mm/user_access.h"
+#include "process/process.hpp"
 #include "process/spawn.h"
+
 #include "task/builtin_program.h"
 #include "task/sched.h"
 #include "task/task_exit_result.h"
@@ -188,6 +190,20 @@ trap_frame* handle_waitpid(trap_frame* frame) {
     return return_result(frame, syscall_waitpid(static_cast<long>(frame->a0), frame->a1));
 }
 
+trap_frame* handle_waittid(trap_frame* frame) {
+    return return_result(
+        frame, sched_waittid(frame, static_cast<long>(frame->a0), frame->a1));
+}
+
+trap_frame* handle_waittid_blocking(trap_frame* frame) {
+    return sched_waittid_blocking(frame, static_cast<long>(frame->a0), frame->a1);
+}
+
+template <ThreadState Operation>
+trap_frame* handle_mutex(trap_frame* frame) {
+    return sched_mutex(frame, Operation);
+}
+
 trap_frame* handle_read_file(trap_frame* frame) {
     return return_result(frame, fs_syscall_read_file(
         sched_current_user_root(), frame->a0, frame->a1, frame->a2, frame->a3, frame->a4));
@@ -201,13 +217,18 @@ trap_frame* handle_exec_path_args(trap_frame* frame) {
     return finish_exec(frame, sched_exec_path_args(frame, frame->a0, frame->a1, frame->a2, frame->a3));
 }
 
+trap_frame* handle_create_thread(trap_frame* frame) {
+    return return_result(frame, sched_create_thread(
+        frame, frame->a0, frame->a1, frame->a2));
+}
+
 trap_frame* handle_file_syscall(trap_frame* frame) {
     return return_result(frame, sched_file_syscall(frame));
 }
 
 using SyscallHandler = trap_frame* (*)(trap_frame*);
 constexpr auto kHandlers = [] {
-    std::array<SyscallHandler, SYSCALL_PIPE + 1> handlers{};
+    std::array<SyscallHandler, SYSCALL_MUTEX_UNLOCK + 1> handlers{};
     handlers[SYSCALL_PUTCHAR] = handle_putchar;
     handlers[SYSCALL_YIELD] = handle_yield;
     handlers[SYSCALL_EXIT] = handle_exit;
@@ -232,6 +253,11 @@ constexpr auto kHandlers = [] {
     handlers[SYSCALL_OPEN_FLAGS] = handle_file_syscall;
     handlers[SYSCALL_READ_DISK_DIR] = handle_file_syscall;
     handlers[SYSCALL_PIPE] = handle_file_syscall;
+    handlers[SYSCALL_CREATE_THREAD] = handle_create_thread;
+    handlers[SYSCALL_WAITTID] = handle_waittid;
+    handlers[SYSCALL_WAITTID_BLOCKING] = handle_waittid_blocking;
+    handlers[SYSCALL_MUTEX_LOCK] = handle_mutex<MUTEX_LOCK>;
+    handlers[SYSCALL_MUTEX_UNLOCK] = handle_mutex<MUTEX_UNLOCK>;
     return handlers;
 }();
 } // namespace

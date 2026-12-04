@@ -41,6 +41,103 @@ static int write_line(int fd, const char* message) {
     return written == (long)length ? 0 : -1;
 }
 
+static int wait_for_child(long pid) {
+    TaskExitResult result = {0};
+    for (;;) {
+        long rc = user_waitpid(pid, &result);
+        if (rc == pid) {
+            return 0;
+        }
+        if (rc != SYSCALL_ERR_WOULD_BLOCK || user_yield() != 0) {
+            (void)write_line(TINYOS_STDERR_FILENO, "[shell] wait failed\n");
+            return -1;
+        }
+    }
+}
+
+enum BuiltinCommand { COMMAND_EXTERNAL, COMMAND_EXIT, COMMAND_LS };
+
+static enum BuiltinCommand builtin_command(const char* name) {
+    if (string_equal(name, "exit")) {
+        return COMMAND_EXIT;
+    }
+    if (string_equal(name, "ls")) {
+        return COMMAND_LS;
+    }
+    return COMMAND_EXTERNAL;
+}
+
+static _Noreturn void exec_command(const char* const* argv, size_t argc) {
+    (void)user_exec_path_args(argv[0], strlen(argv[0]), argv, argc);
+    (void)write_line(TINYOS_STDERR_FILENO, "[shell] exec failed\n");
+    user_exit(127);
+}
+
+static _Noreturn void exec_pipe_end(const int ends[2], int source_fd, int target_fd,
+                                    const char* const* argv, size_t argc) {
+    if (user_dup2(source_fd, target_fd) < 0) {
+        (void)write_line(TINYOS_STDERR_FILENO, "[shell] pipe redirect failed\n");
+        user_exit(126);
+    }
+    for (size_t i = 0; i < 2; ++i) {
+        if (ends[i] != target_fd) {
+            (void)user_close(ends[i]);
+        }
+    }
+    exec_command(argv, argc);
+}
+
+static void run_pipeline(const char* const* argv, size_t argc, size_t pipe_pos) {
+    const size_t left_argc = pipe_pos;
+    const size_t right_argc = argc - pipe_pos - 1;
+    const char* const* right_argv = argv + pipe_pos + 1;
+    if (left_argc == 0 || right_argc == 0 || left_argc > 4 || right_argc > 4 ||
+        builtin_command(argv[0]) != COMMAND_EXTERNAL ||
+        builtin_command(right_argv[0]) != COMMAND_EXTERNAL) {
+        (void)write_line(TINYOS_STDERR_FILENO, "[shell] invalid line\n");
+        return;
+    }
+    for (size_t i = 0; i < argc; ++i) {
+        if (string_equal(argv[i], "<") || (i != pipe_pos && string_equal(argv[i], "|"))) {
+            (void)write_line(TINYOS_STDERR_FILENO, "[shell] invalid line\n");
+            return;
+        }
+    }
+
+    int ends[2];
+    if (user_pipe(ends) < 0) {
+        (void)write_line(TINYOS_STDERR_FILENO, "[shell] pipe failed\n");
+        return;
+    }
+
+    long left_pid = user_fork();
+    if (left_pid == 0) {
+        exec_pipe_end(ends, ends[1], TINYOS_STDOUT_FILENO, argv, left_argc);
+    }
+    if (left_pid < 0) {
+        (void)user_close(ends[0]);
+        (void)user_close(ends[1]);
+        (void)write_line(TINYOS_STDERR_FILENO, "[shell] fork failed\n");
+        return;
+    }
+
+    long right_pid = user_fork();
+    if (right_pid == 0) {
+        exec_pipe_end(ends, ends[0], TINYOS_STDIN_FILENO, right_argv, right_argc);
+    }
+
+    // 父进程先释放两端；右孩子创建失败时，左孩子也能观察到读端关闭。
+    (void)user_close(ends[0]);
+    (void)user_close(ends[1]);
+    if (right_pid < 0) {
+        (void)write_line(TINYOS_STDERR_FILENO, "[shell] fork failed\n");
+    }
+    (void)wait_for_child(left_pid);
+    if (right_pid >= 0) {
+        (void)wait_for_child(right_pid);
+    }
+}
+
 int main(unsigned long argument) {
     (void)argument;
 
@@ -54,7 +151,6 @@ int main(unsigned long argument) {
         if(write_line(TINYOS_STDOUT_FILENO, "tinyos> ") != 0){
             goto io_error;
         }
-        size_t path_length = 0;
 
         // 内层循环只负责把一行字节读进 line_buffer[]，不执行命令。
         for (;;) {
@@ -119,7 +215,7 @@ int main(unsigned long argument) {
 
         line_buffer[length] = '\0';
         
-        const char* command_argv[6] = {0}; // 每读完一行，重新建立词表
+        const char* command_argv[9] = {0}; // 每读完一行，重新建立词表
         size_t command_argc = 0;
         size_t cursor = 0;
         while (cursor < length) {
@@ -129,7 +225,7 @@ int main(unsigned long argument) {
             if (cursor == length) {
                 break;
             }
-            if (command_argc == 6) {
+            if (command_argc == sizeof(command_argv) / sizeof(command_argv[0])) {
                 discard_line = true;
                 break;
             }
@@ -146,9 +242,6 @@ int main(unsigned long argument) {
                 break;
             }
 
-            if (command_argc == 0) {
-                path_length = len;
-            }
             ++command_argc;
 
             if (cursor < length) {
@@ -161,6 +254,18 @@ int main(unsigned long argument) {
             continue;
         }
         if (command_argc == 0) {
+            continue;
+        }
+        size_t pipe_pos = command_argc;
+        for (size_t i = 0; i < command_argc; ++i) {
+            if (string_equal(command_argv[i], "|")) {
+                pipe_pos = i;
+                break;
+            }
+        }
+
+        if (pipe_pos < command_argc) {
+            run_pipeline(command_argv, command_argc, pipe_pos);
             continue;
         }
 
@@ -194,11 +299,8 @@ int main(unsigned long argument) {
             continue;
         }
 
-        if (command_argv[0][0] == 'e' &&
-            command_argv[0][1] == 'x' &&
-            command_argv[0][2] == 'i' &&
-            command_argv[0][3] == 't' &&
-            path_length ==4) {
+        const enum BuiltinCommand command = builtin_command(command_argv[0]);
+        if (command == COMMAND_EXIT) {
 
             if (command_argc != 1 || target_path != NULL) {
                 if (write_line(TINYOS_STDERR_FILENO, "[shell] invalid line\n") != 0) {
@@ -214,7 +316,7 @@ int main(unsigned long argument) {
             return 0;
         }
 
-        if (string_equal(command_argv[0], "ls")) {
+        if (command == COMMAND_LS) {
             if (command_argc != 2 || target_path != NULL ||
                 !string_equal(command_argv[1], "/disk")) {
                 if (write_line(TINYOS_STDERR_FILENO, "[shell] usage: ls /disk\n") != 0) {
@@ -268,24 +370,10 @@ int main(unsigned long argument) {
                     user_exit(126);
                 }
             }
-            (void)user_exec_path_args(
-                command_argv[0], path_length, command_argv, command_argc);
-            (void)write_line(TINYOS_STDERR_FILENO, "[shell] exec failed\n");
-            user_exit(127);
+            exec_command(command_argv, command_argc);
         }
 
-        // 等待期间不读 stdin；-2 时让出 CPU 后继续等同一个 child id。
-        TaskExitResult result = {0};
-        for (;;) {
-            long waitpid = user_waitpid(pid, &result);
-
-            if (waitpid == SYSCALL_ERR_WOULD_BLOCK && user_yield() == 0) {
-                continue;
-            }
-
-            if (waitpid == pid) break;
-
-            (void)write_line(TINYOS_STDERR_FILENO, "[shell] wait failed");
+        if (wait_for_child(pid) < 0) {
             // -1：报一次错，然后 yield 循环等（reaper 不能丢孩子）
             for (;;) {
                 (void)user_yield();

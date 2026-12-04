@@ -36,46 +36,35 @@ struct ResourceId {
  *   - 文件偏移、调度状态等资源语义。
  *
  * 这些语义由所属模块负责。例如：
- *   ResourceSlots<Bind, N> 只回答“这个 Bind 槽是否有效”；
+ *   ResourceSlots<Bind, BindTag, N> 只回答“这个 Bind 槽是否有效”；
  *   Bind/Process 层回答“这个 Process 还能不能继续使用该 Bind”；
  *   FD/OpenFile 层回答“最后一个引用什么时候释放”。
  *
- * 计划中的基本接口（实现时建议再加一个 Tag 模板参数，避免 BindId、
- * ThreadId、OpenFileId 互相误传）：
+ * 当前实现：
+ *   - std::array<Slot, Capacity> 保存稳定的 T 对象；
+ *   - Slot 保存 value、generation 和 occupied；
+ *   - acquire 从低到高扫描第一个空闲槽；
+ *   - release 校验槽号、占用状态和 generation；
+ *   - release 成功后 generation 自增，旧句柄不能访问复用后的槽；
+ *   - get 返回的 T* 只用于本次短期借用；
+ *   - 没有引入 free list、内核堆、异常或 RTTI；
+ *   - 当前容量很小，线性扫描足够；容量增大后再考虑 free list。
  *
- *   template <typename Tag> struct ResourceId { ... };
- *   using Id = ResourceId<Tag>;
- *   Status acquire(Id& out) noexcept;
- *   Status release(Id id) noexcept;
- *   T* get(Id id) noexcept;
- *   bool valid(Id id) const noexcept;
- *
- * 约定：
+ * 接口约定：
  *   - acquire 失败时不得修改 out；
  *   - release 失败时不得修改槽位或 generation；
- *   - get 返回的 T* 只用于短期借用，不能跨模块长期保存；
+ *   - get 返回的 T* 只能短期使用，不能跨模块长期保存；
  *   - release 后旧句柄必须失效；
- *   - 槽位被重新分配后，旧 generation 的句柄不能访问新对象。
- *
- * 后续实现建议使用：
- *   - std::array<T, Capacity> 保存稳定对象；
- *   - occupied_[i] 表示槽位是否有效；
- *   - free list 连接空闲槽；
- *   - generation_[i] 在 release 时递增，检测 ABA/悬空句柄；
- *   - 不引入内核堆、异常或 RTTI。
+ *   - 槽位被重新分配后，旧 generation 的句柄不能访问新对象；
+ *   - acquire 成功后由调用方初始化 T；release 不负责重置 T 的内容。
  *
  * 冲突的归属：
  *   - 槽满、越界、重复释放、过期句柄：由 ResourceSlots 检测；
  *   - 同一资源被错误绑定给两个进程：由 Process/Bind 检测；
  *   - 最后一个 FD 引用何时释放：由 FileDescriptorTable/OpenFile 检测；
  *   - 多线程并发访问：等真正出现并发需求时再加锁或事件同步。
- *
- * 当前状态：
- *   这个类目前只是占位声明，模板还只有 T 和 Capacity，尚未加入槽存储、
- *   free list、generation 和具体方法。先保留清晰接口，后续用宿主测试
- *   验证槽位生命周期，再接入 Bind/Process，避免直接把半成品资源路径
- *   接进调度器。
  */
+
 template <typename T, typename Tag, std::size_t Capacity>
 class ResourceSlots {
     static_assert(Capacity > 0);
