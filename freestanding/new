@@ -1,0 +1,10 @@
+#pragma once
+
+#include <cstddef>
+
+// 仅支持由调用方提供存储的 placement new。
+inline void* operator new(std::size_t, void* address) noexcept {
+    return address;
+}
+
+inline void operator delete(void*, void*) noexcept {}

@@ -1,7 +1,7 @@
 #include "process/spawn.h"
 #include "task/sched.h"
 #include "drivers/uart.h"
-#include "mm/user_address_space.h"
+#include "mm/user_address_space/user_address_space.h"
 #include "process/builtin_program.hpp"
 
 extern "C" int process_spawn_builtin(uint64_t program_id, uintptr_t user_argument) {

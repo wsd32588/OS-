@@ -71,8 +71,10 @@ compdb: test
 
 clean:
 	$(RM) $(KERNEL_ELF) $(KERNEL_CONFIG_HEADER) $(KERNEL_OBJS) $(KERNEL_OBJS:.o=.d) \
+	    $(KLIB) $(KLIB).tmp $(KLIB_OBJS) $(KLIB_OBJS:.o=.d) $(GLIB) $(GLIB).tmp \
 	    $(BUILD_DIR)/kernel/drivers/virtio_block.o $(BUILD_DIR)/kernel/drivers/virtio_block.d \
-	    $(USER_OBJS) $(USER_OBJS:.o=.d) $(USER_STRING_LIB) $(USER_BUILD_DIR)/demo.bin \
+	    $(USER_OBJS) $(USER_OBJS:.o=.d) $(USER_BUILD_DIR)/demo.bin \
+	    $(USER_BUILD_DIR)/lib_string.a $(USER_BUILD_DIR)/lib_string.o $(USER_BUILD_DIR)/lib_string.d \
 	    $(USER_ELFS) $(USER_BUILD_DIR)/matvec.raw
 	if [ -f "$(TEST_BUILD_DIR)/CMakeCache.txt" ]; then \
 		$(CMAKE) --build "$(TEST_BUILD_DIR)" --target clean; \

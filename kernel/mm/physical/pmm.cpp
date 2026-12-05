@@ -1,4 +1,4 @@
-#include "mm/pmm.h"
+#include "mm/physical/pmm.h"
 
 #include <stdint.h>
 #include <stddef.h>

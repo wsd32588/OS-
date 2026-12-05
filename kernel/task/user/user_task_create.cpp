@@ -4,14 +4,15 @@
 #include "drivers/uart.h"
 #include "fs/file_service.hpp"
 #include "mm/address.hpp"
-#include "mm/user_address_space.h"
-#include "mm/user_memory.h"
+#include "mm/user_address_space/user_address_space.h"
+#include "mm/user_address_space/user_memory.h"
 #include "process/process.hpp"
 #include "process/bind.hpp"
 #include "runtime/panic.h"
 #include "task/private/task.hpp"
 #include "task/private/task_table.hpp"
-#include "console/console_service.hpp"
+#include "services/console.hpp"
+#include "services/files.hpp"
 
 namespace tinyos::user_task {
 namespace {

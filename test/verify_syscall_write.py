@@ -2,7 +2,7 @@
 """QEMU verification for the WRITE syscall, one scenario at a time.
 
 A single temporary workspace is built once and reused.  Later scenarios only
-overwrite kernel/user/user_entry.S, so make does an incremental rebuild.
+overwrite kernel/loader/user_entry.S, so make does an incremental rebuild.
 """
 
 from pathlib import Path
@@ -165,7 +165,7 @@ def run_generated(workspace: Path, scenario: dict) -> None:
         expected_return=scenario["expected_return"],
         data=scenario.get("data", ""),
     )
-    (workspace / "kernel" / "user" / "user_entry.S").write_text(image)
+    (workspace / "kernel" / "loader" / "user_entry.S").write_text(image)
     build(workspace)
     output = run_qemu(workspace)
 

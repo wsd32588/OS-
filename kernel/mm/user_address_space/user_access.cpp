@@ -1,5 +1,5 @@
-#include "mm/user_access.h"
-#include "mm/user_access.hpp"
+#include "mm/user_address_space/user_access.h"
+#include "mm/user_address_space/user_access.hpp"
 
 namespace tinyos {
 

@@ -1,29 +1,12 @@
 #include "debug/console.hpp"
 #include "debug/file_view.hpp"
-#include "fs/file_service.hpp"
+#include "lib/kstring_view.hpp"
+#include "services/files.hpp"
 
 namespace tinyos::debug {
 struct BuiltinFile;
 
 void (*write)(void*, std::span<const char>) noexcept{};
-
-namespace  {
-bool token_equals(std::span<const char> token, const char* text) noexcept {
-    size_t text_length = 0;
-    while (text[text_length] != '\0') {
-        ++text_length;
-    }
-    if (token.size() != text_length) {
-        return false;
-    }
-    for (size_t i = 0; i < token.size(); ++i) {
-        if (token[i] != text[i]) {
-            return false;
-        }
-    }
-    return true;
-}
-}
 
 void KernelConsole::write_text(
     std::span<const char> bytes
@@ -88,10 +71,13 @@ void KernelConsole::execute_line(
         return;
     }
 
-    //判断分支，提前确认命令类型
-    const bool is_help = token_equals(tokens[0], "help");
-    const bool is_cat = token_equals(tokens[0], "cat");
-    const bool is_hex = token_equals(tokens[0], "hex");
+    const KStringView command{tokens[0].data(), tokens[0].size()};
+    constexpr KStringView kCatCommand = KStringView::from_c_string("cat");
+    constexpr KStringView kHelpCommand = KStringView::from_c_string("help");
+    constexpr KStringView kHexCommand = KStringView::from_c_string("hex");
+    const bool is_help = command == kHelpCommand;
+    const bool is_cat = command == kCatCommand;
+    const bool is_hex = command == kHexCommand;
 
     if (!is_help && !is_cat && !is_hex) {
         constexpr char kMessage[] = "error: unknown command\n";

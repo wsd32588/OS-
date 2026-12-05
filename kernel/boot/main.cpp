@@ -2,6 +2,7 @@
 
 /* The QEMU verifier scripts inject probe code that calls the UART helpers. */
 #include "drivers/uart.h"
+#include "mm/heap.hpp"
 
 class Test {
     public:
@@ -23,6 +24,9 @@ extern "C" void kernel_main(unsigned long hart_id, const void* device_tree) {
 
     Sv39PageTable* kernel_root = boot_init_kernel_vm(device_tree);
     uint64_t satp_value = boot_enable_paging(kernel_root);
+    if (!tinyos::mm::initialize_heap()) {
+        uart_puts("Kernel heap initialization failed.\n");
+    }
 
 #if TINYOS_DISK_FS
     boot_mount_disk();

@@ -11,7 +11,7 @@ void* memcpy(void* destination, const void* source, size_t length) {
 }
 
 void* memset(void* destination, int value, size_t length) {
-    unsigned char* output = destination;
+    unsigned char* output =destination;
     for (size_t i = 0; i < length; ++i) {
         output[i] = (unsigned char)value;
     }

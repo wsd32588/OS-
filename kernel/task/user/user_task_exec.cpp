@@ -7,13 +7,14 @@
 #include "arch/riscv/trap.h"
 #include "arch/riscv/vm_arch.h"
 #include "drivers/uart.h"
-#include "fs/file_service.hpp"
+#include "fs/builtin_fs.hpp"
 #include "mm/address.hpp"
-#include "mm/user_access.h"
-#include "mm/user_address_space.h"
-#include "mm/user_memory.h"
+#include "mm/user_address_space/user_access.h"
+#include "mm/user_address_space/user_address_space.h"
+#include "mm/user_address_space/user_memory.h"
 #include "process/builtin_program.hpp"
 #include "process/process.hpp"
+#include "services/files.hpp"
 #include "task/private/task.hpp"
 
 namespace tinyos::user_task {

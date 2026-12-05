@@ -74,10 +74,25 @@
 | [BATCH56](BATCH56_BLOCKING_WAITTID.md) | 2026-12-02 | 阻塞等待线程退出，固定 P0 通过，三题已归档 |
 | [BATCH57](BATCH57_PROCESS_MUTEX.md) | 2026-12-03 | 进程内阻塞互斥锁，固定 P0 通过，三题已归档 |
 | [BATCH58](BATCH58_SHELL_PIPE.md) | 2026-12-03—04 | shell 单管道，固定 P0 通过，三题已归档 |
+| [BATCH59](BATCH59_KERNEL_HEAP.md) | 2026-12-05 | 内核堆与伙伴分配，固定 P0 通过 |
+| [BATCH60](BATCH60_KSTRING_VIEW.md) | 2026-12-05 | 内核字符串视图接入调试台命令匹配，固定 P0 通过，三题已归档 |
+| [BATCH61](BATCH61_KSTRING.md) | 2026-12-05 | 用 KString 直接构造字符串副本，固定 P0 通过 |
+| [BATCH62](BATCH62_KERNEL_MEMORY.md) | 2026-12-06 | 内核字节操作与堆块重分配，固定 P0 通过 |
+| [BATCH63](BATCH63_BASE_LIBRARIES.md) | 2026-12-06 | 内核 klib 与用户态 glib，固定 P0 通过 |
 
-最近完整归档 **BATCH58**。本批为第七章终点。章后构建与用户程序归位已验收，接下来沿 FD read 整理系统调用入口。 [工程迁移记录](POST_CH7_MIGRATION.md#共享用户运行时归位2026-12-04)
+最近完整归档 **BATCH60**。BATCH58 为第七章终点，章后四个迁移阶段已验收。 [工程迁移记录](POST_CH7_MIGRATION.md#进程记录与执行体边界2026-12-05)
 
 ## 当前批次与近期归档
+
+[BATCH63 内核 klib 和用户态 glib](BATCH63_BASE_LIBRARIES.md) 固定 P0 通过。内核和用户 ELF 分别链接两个库，三个用户程序已复用输出与格式化。
+
+[BATCH62 内核字节操作与堆块重分配](BATCH62_KERNEL_MEMORY.md) 固定 P0 通过。复制、填充和搬移已接入实际 I/O 与加载路径，`krealloc` 验证了原地调整和失败保留。
+
+[BATCH61 用 KString 保存字符串副本](BATCH61_KSTRING.md) 固定 P0 通过。两种直接构造均可用，隔离 QEMU 验证了原缓冲区覆盖后仍可通过副本查找路径。
+
+[BATCH60 在内核调试台使用 KStringView](BATCH60_KSTRING_VIEW.md) 固定 P0 通过。`help`、`cat`、`hex` 已按视图匹配，`cats` 返回未知命令。三题已归档。
+
+[BATCH59 内核堆与伙伴分配](BATCH59_KERNEL_HEAP.md) 固定 P0 通过。启动占用一页 PMM 内存，调试台 `cat` 的缓冲区已接入内核堆。
 
 [BATCH58 在 shell 中连接两个前台命令](BATCH58_SHELL_PIPE.md) 固定 P0 通过，延迟写入和两个孩子的收集均已验证，三题已归档。
 

@@ -1,6 +1,8 @@
 #include "storage/disk_file.hpp"
-#include "storage/disk_inode.hpp"
+
+#include "lib/kmemory.hpp"
 #include "storage/data_bitmap.hpp"
+#include "storage/disk_inode.hpp"
 
 namespace tinyos::storage{
 
@@ -78,15 +80,11 @@ long read_disk_file_at(
         const std::size_t available = kSectorSize - start;
         const std::size_t take = remaining < available ? remaining : available;
 
-        for (std::size_t i = 0; i < take; ++i) {
-            staged[copied + i] = sector_buffer[start + i];
-        }
+        kmemcpy(staged + copied, sector_buffer + start, take);
         copied += take;
     } while (copied < count);
 
-    for (std::size_t i = 0; i < count; ++i) {
-        destination[i] = staged[i];
-    }
+    kmemcpy(destination.data(), staged, count);
 
     return static_cast<long>(count);
 }
@@ -187,9 +185,7 @@ StorageErrorCode write_empty_disk_file(
     }
 
     unsigned char data_buffer[512]{};
-    for (size_t i = 0; i < source.size(); ++i){
-        data_buffer[i] = source[i];
-    }
+    kmemcpy(data_buffer, source.data(), source.size());
     if (cache.write(layout.data.start_sector + out_bit, data_buffer) != 0) {
         return storage_error::kIoError;
     }

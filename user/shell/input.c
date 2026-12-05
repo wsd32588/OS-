@@ -1,25 +1,7 @@
 #include "shell.h"
 
+#include "glib/io.h"
 #include "runtime/user_api.h"
-
-/* 把以 NUL 结尾的固定消息写到 fd。
- * 长度受 SYSCALL_WRITE_MAX 限制；返回 0 表示整段写成功，-1 表示长度非法或短写。 */
-int shell_write_line(int fd, const char* message) {
-    if (message == NULL) {
-        return -1;
-    }
-
-    size_t length = 0;
-    while (message[length] != '\0') {
-        if (length == SYSCALL_WRITE_MAX) {
-            return -1;
-        }
-        ++length;
-    }
-
-    const long written = user_write_fd(fd, message, length);
-    return written == (long)length ? 0 : -1;
-}
 
 ShellReadResult shell_read_line(char line[static SHELL_LINE_CAPACITY], bool* skip_lf) {
     size_t length = 0;
@@ -27,13 +9,7 @@ ShellReadResult shell_read_line(char line[static SHELL_LINE_CAPACITY], bool* ski
 
     for (;;) {
         char byte;
-        const long count = user_read(TINYOS_STDIN_FILENO, &byte, 1);
-        if (count == SYSCALL_ERR_WOULD_BLOCK) {
-            if (user_yield() != 0) {
-                return SHELL_READ_ERROR;
-            }
-            continue;
-        }
+        const long count = user_read_retry(TINYOS_STDIN_FILENO, &byte, 1);
         if (count != 1) {
             return SHELL_READ_ERROR;
         }
@@ -47,7 +23,7 @@ ShellReadResult shell_read_line(char line[static SHELL_LINE_CAPACITY], bool* ski
         }
         if (byte == '\r' || byte == '\n') {
             *skip_lf = byte == '\r';
-            if (user_write_fd(TINYOS_STDOUT_FILENO, "\n", 1) != 1) {
+            if (user_write_all(TINYOS_STDOUT_FILENO, "\n", 1) != 0) {
                 return SHELL_READ_ERROR;
             }
             line[length] = '\0';
@@ -64,7 +40,7 @@ ShellReadResult shell_read_line(char line[static SHELL_LINE_CAPACITY], bool* ski
         }
 
         line[length++] = byte;
-        if (user_write_fd(TINYOS_STDOUT_FILENO, &byte, 1) != 1) {
+        if (user_write_all(TINYOS_STDOUT_FILENO, &byte, 1) != 0) {
             return SHELL_READ_ERROR;
         }
     }

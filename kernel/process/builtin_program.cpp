@@ -2,10 +2,9 @@
 
 #include "drivers/uart.h"
 #include "fs/builtin_fs.hpp"
-#include "fs/file_service.hpp"
 #include "mm/address.hpp"
-#include "mm/user_loader.h"
-#include "mm/user_address_space.h"
+#include "loader/user_loader.h"
+#include "mm/user_address_space/user_address_space.h"
 namespace tinyos {
 namespace {
 constexpr size_t kBuiltinProgramCount = 2;

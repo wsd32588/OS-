@@ -26,6 +26,35 @@ worker 与 matvec 已归入 `user/worker/`、`user/matvec/`。Make、宿主矩�
 
 阶段 3 的 `OPEN` 与 `OPEN_FLAGS` 已改为专用入口，共用 `sched_open_fd()` 和现有文件打开函数。隔离 QEMU 复验普通 OPEN 忽略 `a2`、OPEN_FLAGS 创建写入、只读打开读回、非法 flags 和坏路径拒绝。构建、4 项宿主测试、进程回归和 B58 串口通过。 [验收](docs_from_riscv/tinyos/POST_CH7_MIGRATION.md#3-syscall-和-service-的统一接口)
 
+阶段 3 的文件 syscall 分派迁移完成。CLOSE、DUP2、WRITE_FD、PIPE、READ_DISK_DIR 均经各自表项直接调用文件操作。同步文件 handler 共用一次调用者校验和结果写回，文件模块已移除旧 switch。隔离 QEMU 验证 pipe 写回失败回收、dup2 与 close 引用寿命、写入与目录边界。B58 串口、挂盘、宿主、进程、回滚及 500 轮槽位压力通过。阶段 3 剩下公共 service 接口整理。 [验收](docs_from_riscv/tinyos/POST_CH7_MIGRATION.md#3-syscall-和-service-的统一接口)
+
+exec 已使用 `services/files.hpp` 的文件查找与读取接口。进程回归的同名 `boot_tasks.cpp` 夹具已同步新头文件，构建、4 项宿主测试、进程回归和挂盘 exec 正常及失败路径通过。随后整理启动时的控制台与标准流接口。
+
+阶段 3 完成。控制台声明迁到 `services/console.hpp`，标准流准备迁到 `services/files.hpp`，公共头使用独立的 `ConsoleIo` 回调类型。QEMU 复验 `kdbg` 的 help/cat、用户 shell 管道和挂盘，4 项宿主测试、进程回归、两个回滚探针和 500 轮槽位压力通过。阶段 4 先做 PMM 归位。 [验收](docs_from_riscv/tinyos/POST_CH7_MIGRATION.md#3-syscall-和-service-的统一接口)
+
+阶段 4 的 PMM 归位完成。实现和公开头分别在 `kernel/mm/physical/` 和 `include/mm/physical/`。内核及宿主清单、调用方和隔离 QEMU 夹具均使用新路径。4 项宿主测试、进程回归、两个 QEMU 回滚探针及 500 轮槽位压力通过。 [PMM 归位](docs_from_riscv/tinyos/POST_CH7_MIGRATION.md#pmm-归位2026-12-05)
+阶段 4 的 loader 归位完成。`kernel/loader/` 收拢 `user_loader.cpp`、`user_elf.c`、`user_image.cpp`、`user_entry.S`，公共头迁到 `include/loader/`；`loader.mk` 统一登记，`user_entry.o` 改为 `build/kernel/loader/user_entry.o`，保留镜像依赖和 `-Wa,-I$(USER_BUILD_DIR)`。空树构建、worker 触碰重建链、4 项宿主测试、两个 QEMU 回滚探针、27 项进程回归和 500 轮槽位压力通过；挂盘验证 `/bin/worker`、`/disk/matvec`（9/21）及 `/disk/missing` 失败返回提示符。 [loader 归位](docs_from_riscv/tinyos/POST_CH7_MIGRATION.md#装载模块归位2026-12-05) · [挂盘验收](.cache/loader-migration-20261205/disk-serial.txt)
+
+遗留项：`test/verify_syscall_write.py` 的 `user_entry.S` 路径已迁移，但脚本第 363、370 行仍读取 `kernel/boot/main.c`，属于本批未处理的既有失效项。
+
+阶段 4 完成。用户地址空间已归入 `mm/user_address_space/`，装载代码已归入 `loader/`。进程父子查询、收养和退出记录查找由持有进程槽的 `TaskTable` 按 PID 处理。构建、4 项宿主测试、进程回归、两个回滚探针和 500 轮槽位压力通过。额外复验收养仍运行或已退出的孤儿，以及 B55 线程栈复用和单次收集。 [边界与验收](docs_from_riscv/tinyos/POST_CH7_MIGRATION.md#进程记录与执行体边界2026-12-05)
+
+作者明确将 `kmalloc/kfree` 排在阶段 4 完成之后，随后做拥有存储的 `kstring` 与借用指针和长度的 `kstring_view`。`lib/string.c` 目前同时链接到内核和用户程序，继续作为共享的 C 基础层。用实际的内核缓冲区、文件路径或调试台 token 验证新接口。 [后续安排](docs_from_riscv/tinyos/POST_CH7_MIGRATION.md#5-内核堆与字符串)
+
+B59 内核堆实现及固定 P0 通过。启动时登记一页 PMM 内存，`BuddyArena` 管理页内拆分和合并。`kdbg cat` 已用 `kmalloc/kfree` 管理读缓冲区。4 项 CTest、27 项进程回归及两个 QEMU 回滚探针通过。原版和隔离 QEMU 各两次执行 `cat /etc/about`，探针验证启动消耗一页、每次命令结束后整页可复用。 [接口、扩展边界及验收](docs_from_riscv/tinyos/BATCH59_KERNEL_HEAP.md)
+
+B60 实现及固定 P0 通过，三道理解题已归档。`tinyos::KStringView` 用首地址和长度借用字符，`from_c_string()` 支持编译期构建，`kdbg` 的三条命令已用视图比较。目标构建、4 项 CTest 和 QEMU 四条命令通过。后续拥有存储的 `KString` 可复用视图。 [B60 验收与理解题](docs_from_riscv/tinyos/BATCH60_KSTRING_VIEW.md#5-实现收尾与验收)
+
+B61 实现及固定 P0 通过。`tinyos::KString` 支持从 C 字符串和地址加长度直接构造，构造失败可用 `valid()` 检查，`assign()` 失败保留旧状态。RISC-V 构建和 4 项宿主 CTest 通过，隔离 QEMU 验证了通过副本查找路径和整页回收。作者确定可在创建时提供的参数优先交给构造函数，已写入代码规范。 [B61 验收](docs_from_riscv/tinyos/BATCH61_KSTRING.md#验收记录) · [C++ 代码规范](CODE_STYLE.md#c-使用方向)
+
+2026-12-06 恢复 `kcstrlen` 和 `kcstrcpy`，分别接入视图长度和拥有字符串复制。`kcstrcpy` 增加显式长度重载并统一补 `\0`。目标、宿主和 QEMU 路径探针复验通过。 [B61 复验](docs_from_riscv/tinyos/BATCH61_KSTRING.md#验收记录)
+
+B62 已接入 `kmemcpy`、`kmemset`、`kmemmove` 和 `krealloc`。字节接口保留目标指针类型，加载器、内置文件、块缓存、磁盘文件和 VirtIO 已复用。伙伴树记录请求字节数，`krealloc` 支持原地调整和搬移，失败保留原块。内核构建、4 项 CTest、27 项进程检查、隔离 QEMU 重分配与挂盘读写通过。 [B62 接口与验收](docs_from_riscv/tinyos/BATCH62_KERNEL_MEMORY.md)
+
+B63 已建立 `build/libklib.a` 和 `build/user/libglib.a`。内核复用内存、字符串和堆代码，shell、worker、matvec 复用用户 I/O 和十进制格式化。共享 C 源码按两端参数分别编译。空树、增量、4 项 CTest、27 项进程检查、两个回滚探针和挂盘 QEMU 通过。代码规范补充了优先复用对应基础库的约定。 [B63 入口与验收](docs_from_riscv/tinyos/BATCH63_BASE_LIBRARIES.md)
+
+B61 准备阶段已恢复裸 `kmalloc(bytes)`，增加头文件模板 `kmalloc<T>(bytes)`、`knew<T>()` 和 `kdelete()`。构建、4 项 CTest 及隔离 QEMU 生命周期探针通过，`KString` 可用 `kmalloc<char>(length + 1)` 申请副本。 [堆接口验证](docs_from_riscv/tinyos/BATCH59_KERNEL_HEAP.md#b61-开始时补充类型分配接口)
+
 当前先回 TinyOS 主线，固定的周二安排已取消。需要做其他项目时可以随时开始，多个项目可以并行推进。
 
 2026-11-30 更新第一版目标。TinyOS 以 rCore 第三版正文为参考推进到第 9 章 I/O 设备管理，同时完成冻结文档 S1 的基础架构。既有 rCore 第 1 至第 4 章独立学习记录保留，后续章节用于指导 TinyOS 的批次。当前接着分清单个任务退出与进程整体退出，实际验证同进程真实线程共享资源。虚拟线程批次执行、恢复及 C++ 工具链自举列入后续阶段，§5.1 保留长期目标。 [第一版范围](docs_from_riscv/TINYOS_EVOLUTION.md#第一版的完成范围) · [对象模型](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md)

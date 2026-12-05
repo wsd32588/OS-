@@ -1,9 +1,9 @@
-#include "mm/user_address_space.h"
+#include "mm/user_address_space/user_address_space.h"
 
 #include "runtime/panic.h"
 #include "arch/riscv/vm_arch.h"
 #include "mm/address.hpp"
-#include "mm/pmm.h"
+#include "mm/physical/pmm.h"
 
 static bool valid_root(const Sv39PageTable* root) {
     if (root == nullptr) {

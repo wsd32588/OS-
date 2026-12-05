@@ -26,22 +26,25 @@ add_library(tinyos_test_kernel STATIC
     "${TINYOS_SOURCE_DIR}/kernel/fs/open_file.cpp"
     "${TINYOS_SOURCE_DIR}/kernel/fs/file_descriptor_table.cpp"
     "${TINYOS_SOURCE_DIR}/kernel/fs/pipe_buffer.cpp"
-    "${TINYOS_SOURCE_DIR}/kernel/mm/pmm.cpp"
+    "${TINYOS_SOURCE_DIR}/kernel/mm/heap/heap.cpp"
+    "${TINYOS_SOURCE_DIR}/kernel/mm/physical/pmm.cpp"
     "${TINYOS_SOURCE_DIR}/kernel/arch/riscv/vm.cpp"
-    "${TINYOS_SOURCE_DIR}/kernel/mm/user_memory.cpp"
-    "${TINYOS_SOURCE_DIR}/kernel/mm/user_address_space.cpp"
-    "${TINYOS_SOURCE_DIR}/kernel/mm/user_access.cpp"
+    "${TINYOS_SOURCE_DIR}/kernel/mm/user_address_space/user_memory.cpp"
+    "${TINYOS_SOURCE_DIR}/kernel/mm/user_address_space/user_address_space.cpp"
+    "${TINYOS_SOURCE_DIR}/kernel/mm/user_address_space/user_access.cpp"
     "${TINYOS_SOURCE_DIR}/kernel/storage/block_cache.cpp"
     "${TINYOS_SOURCE_DIR}/kernel/storage/data_bitmap.cpp"
     "${TINYOS_SOURCE_DIR}/kernel/storage/disk_directory.cpp"
     "${TINYOS_SOURCE_DIR}/kernel/storage/disk_file.cpp"
     "${TINYOS_SOURCE_DIR}/kernel/storage/disk_inode.cpp"
     "${TINYOS_SOURCE_DIR}/kernel/storage/superblock.cpp"
-    "${TINYOS_SOURCE_DIR}/kernel/user/user_image.cpp"
+    "${TINYOS_SOURCE_DIR}/kernel/loader/user_image.cpp"
     "${TINYOS_SOURCE_DIR}/kernel/process/bind.cpp"
     "${TINYOS_SOURCE_DIR}/kernel/process/process.cpp"
     "${TINYOS_SOURCE_DIR}/kernel/task/task.cpp"
     "${TINYOS_SOURCE_DIR}/kernel/task/task_table.cpp"
+    "${TINYOS_SOURCE_DIR}/lib/kmemory.cpp"
+    "${TINYOS_SOURCE_DIR}/lib/kstring.cpp"
 )
 set_target_properties(tinyos_test_kernel PROPERTIES
     C_STANDARD 11
@@ -59,7 +62,10 @@ file(GLOB TINYOS_TEST_SOURCES CONFIGURE_DEPENDS LIST_DIRECTORIES false
 )
 add_executable(tinyos_tests ${TINYOS_TEST_SOURCES})
 add_executable(tinyos_console_fd_tests console_fd/main.cpp host_support.cpp)
-add_executable(tinyos_matvec_tests test_matvec.c "${TINYOS_SOURCE_DIR}/user/matvec/matvec.c")
+add_executable(tinyos_matvec_tests test_matvec.c
+    "${TINYOS_SOURCE_DIR}/user/matvec/matvec.c"
+    "${TINYOS_SOURCE_DIR}/user/glib/format_decimal.c"
+)
 set_target_properties(tinyos_matvec_tests PROPERTIES
     C_STANDARD 11
     C_STANDARD_REQUIRED YES

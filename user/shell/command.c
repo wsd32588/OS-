@@ -1,17 +1,18 @@
 #include "shell.h"
 
+#include "glib/io.h"
 #include "lib/string.h"
 #include "runtime/user_api.h"
 
 static ShellBuiltinResult report_error(const char* message) {
-    return shell_write_line(TINYOS_STDERR_FILENO, message) == 0 ? SHELL_CONTINUE : SHELL_IO_ERROR;
+    return user_write_text(TINYOS_STDERR_FILENO, message) == 0 ? SHELL_CONTINUE : SHELL_IO_ERROR;
 }
 
 static ShellBuiltinResult exit_shell(const ShellCommand* command) {
     if (command->argc != 1 || command->input_path != NULL) {
         return report_error("[shell] invalid line\n");
     }
-    return shell_write_line(TINYOS_STDOUT_FILENO, "[shell] bye\n") == 0
+    return user_write_text(TINYOS_STDOUT_FILENO, "[shell] bye\n") == 0
         ? SHELL_EXIT : SHELL_IO_ERROR;
 }
 
@@ -30,8 +31,8 @@ static ShellBuiltinResult list_disk(const ShellCommand* command) {
         if (result != 1) {
             return report_error("[shell] readdir failed\n");
         }
-        if (shell_write_line(TINYOS_STDOUT_FILENO, name) != 0 ||
-            shell_write_line(TINYOS_STDOUT_FILENO, "\n") != 0) {
+        if (user_write_text(TINYOS_STDOUT_FILENO, name) != 0 ||
+            user_write_all(TINYOS_STDOUT_FILENO, "\n", 1) != 0) {
             return SHELL_IO_ERROR;
         }
     }

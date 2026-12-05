@@ -4,8 +4,8 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#include "mm/user_memory.h"
-#include "user/user_elf.h"
+#include "mm/user_address_space/user_memory.h"
+#include "loader/user_elf.h"
 
 typedef struct UserMemoryLayout {
     uintptr_t code_address;

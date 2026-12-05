@@ -16,12 +16,6 @@ long fs_syscall_read_file(
     uint64_t length
 );
 
-long fs_syscall_read_disk_dir(
-    const Sv39PageTable* root,
-    uint64_t index,
-    uintptr_t destination_address
-);
-
 #ifdef __cplusplus
 }
 #endif

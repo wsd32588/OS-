@@ -109,7 +109,7 @@ python3 test/verify_task_table_stress.py --rounds 500 --timeout 120
 运行 `make test`。需要 CMake 3.20+ 和支持 C++20 的 Linux/WSL 宿主编译器，
 可用 `HOST_CC`、`HOST_CXX` 指定。根 Makefile 只转交配置、构建和 CTest 运行；
 测试的构建规则集中在 `test/CMakeLists.txt`。
-测试由 C++ 编译；实际 `kernel/mm/pmm.c`、`kernel/mm/vm.c`、`kernel/mm/user_memory.c`、`kernel/mm/user_access.c`、`kernel/user/user_image.c`
+测试由 C++ 编译；实际 `kernel/mm/physical/pmm.cpp`、`kernel/arch/riscv/vm.cpp`、`kernel/mm/user_address_space/user_memory.cpp`、`kernel/mm/user_address_space/user_access.cpp`、`kernel/loader/user_image.cpp`
 仍由宿主 C 编译器分别编译，再通过 `c_api.hpp` 的 C 链接接口调用。
 宿主构建产物保存在 `build/host/`，与 RISC-V 内核对象分开。
 
@@ -206,7 +206,7 @@ binary_bytes、noncanonical、address_overflow、kernel_missing_u、
 cross_page_unmapped、execute_only、cross_page_valid。
 运行 `python3 -u test/verify_syscall_write.py`，
 也可在命令末尾指定场景名称；未知名称会报错。脚本复制源码到临时目录，
-基线使用当前用户镜像，生成场景替换临时副本的 user_entry.S，再构建、运行 QEMU。
+基线使用当前用户镜像，生成场景替换临时副本的 kernel/loader/user_entry.S，再构建、运行 QEMU。
 每场景的 prepare_main 从仓库原始 main.c 开始，应用可选的 main_replacements，
 防止上一例的权限变化污染后例；execute_only 去除用户代码页的 R 位，
 cross_page_valid 临时分配间隔页并检查代码/栈 PA 不相邻。
@@ -219,7 +219,7 @@ WRITE 脚本尚未加入 make test-qemu，完整回归需要另行执行上述�
 
 独立 C 用户程序已验收，构建和使用范围见
 [USER_PROGRAM_REQUIREMENTS.md](USER_PROGRAM_REQUIREMENTS.md)。基线使用
-user/main.c 独立链接的镜像，经 objcopy 和 kernel/user/user_entry.S 的 incbin 嵌入内核。
+user/main.c 独立链接的镜像，经 objcopy 和 kernel/loader/user_entry.S 的 incbin 嵌入内核。
 三个 QEMU 脚本均复制 user 源码并忽略 build，临时工程从源码重建镜像。
 2026-10-07 完整 12 个 WRITE 场景与宿主回归通过；旧 Q1/Q2 由作者报告通过。
 

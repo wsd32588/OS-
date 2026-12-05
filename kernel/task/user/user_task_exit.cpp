@@ -11,30 +11,6 @@
 namespace tinyos::user_task {
 namespace {
 
-bool has_exit_reason(TaskExitReason reason) noexcept {
-    return reason == TASK_EXIT_REQUESTED || reason == TASK_EXIT_FAULT;
-}
-
-bool _is_have_child(int parent_pid, TaskTable& table) {
-    for (int i = 0; i < table.kCapacity; ++i) {
-        const Process& child = *table.process_at(i);
-        if (child.pid() >= 0 && child.parent_id() == parent_pid) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-void reparent_children(int old_parent_id, int new_parent_id, TaskTable& table) {
-    for (int i = 0; i < table.kCapacity; ++i) {
-        Process& child = *table.process_at(i);
-        if (child.pid() >= 0 && child.parent_id() == old_parent_id) {
-            child.set_parent_id(new_parent_id);
-        }
-    }
-}
-
 void release_process_resources(Process& process, const Sv39PageTable* kernel_root) {
     if (sv39_activate(kernel_root) != SV39_OK) {
         uart_puts("[sched] activating kernel root failed\n");
@@ -56,55 +32,6 @@ void release_process_resources(Process& process, const Sv39PageTable* kernel_roo
     }
 }
 } // namespace
-
-TaskPeekResult peek_exit(
-    const TaskTable& table, const task& parent, int requested_id,
-    TaskExitInfo& result, int& matched_id
-) noexcept {
-    bool has_matching_child = false;
-    const int parent_id = parent.proc->pid();
-
-    for (int i = 0; i < TaskTable::kCapacity; ++i) {
-        const Process& child = *table.process_at(i);
-
-        if (child.pid() < 0 || child.parent_id() != parent_id) {
-            continue;
-        }
-
-        if (requested_id >= 0 && child.pid() != requested_id) {
-            continue;
-        }
-
-        has_matching_child = true;
-        const TaskExitInfo& info = child.exit_info();
-        if (info.reason == TASK_EXIT_NONE) {
-            // Keep scanning in case another matching child has exited.
-            continue;
-        }
-
-        if (!child.resources_empty() || !has_exit_reason(info.reason)) {
-            return TASK_PEEK_INVALID;
-        }
-
-        matched_id = child.pid();
-        result = info;
-        return TASK_PEEK_FOUND;
-    }
-
-    return has_matching_child ? TASK_PEEK_RUNNING : TASK_PEEK_INVALID;
-}
-
-Process* find_exited_child(TaskTable& table, const task& parent, int pid) noexcept {
-    for (int i = 0; i < TaskTable::kCapacity; ++i) {
-        Process* proc = table.process_at(i);
-        if (proc->parent_id() == parent.proc->pid() && proc->pid() == pid &&
-            has_exit_reason(proc->exit_info().reason)) {
-            return proc;
-        }
-    }
-
-    return nullptr;
-}
 
 int find_reaper(const TaskTable& table, int reaper_pid) noexcept {
     const int slot_index = table.find_slot_by_pid(reaper_pid);
@@ -155,7 +82,7 @@ void finish(
     const bool is_reaper = current_pid == reaper_pid;
 
     if (is_reaper) {
-        if (_is_have_child(current_pid, table)) {
+        if (table.has_children(current_pid)) {
             uart_puts("[task] reaper cannot exit while children remain\n");
             for (;;) {
                 asm volatile("wfi");
@@ -169,7 +96,7 @@ void finish(
             }
         }
 
-        reparent_children(current_pid, reaper_pid, table);
+        table.reparent_children(current_pid, reaper_pid);
     }
 
     current.proc->record_exit(exit_info);

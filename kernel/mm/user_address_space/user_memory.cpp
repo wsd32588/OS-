@@ -1,10 +1,10 @@
-#include "mm/user_memory.h"
+#include "mm/user_address_space/user_memory.h"
 
 #include <span>
 
 #include "arch/riscv/vm_arch.h"
 #include "mm/address.hpp"
-#include "mm/pmm.h"
+#include "mm/physical/pmm.h"
 
 
 int UserMemory::validate_pages() const {

@@ -1,4 +1,5 @@
-#include "format_decimal.h"
+#include "glib/format_decimal.h"
+#include "glib/io.h"
 #include "matvec.h"
 #include "user_api.h"
 
@@ -15,7 +16,7 @@ int main(void) {
         char line[21];
         size_t length = user_append_decimal(line, 0, result[i]);
         line[length++] = '\n';
-        if (user_write_fd(TINYOS_STDOUT_FILENO, line, length) != (long)length) {
+        if (user_write_all(TINYOS_STDOUT_FILENO, line, length) != 0) {
             return 1;
         }
     }

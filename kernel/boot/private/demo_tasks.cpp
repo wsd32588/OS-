@@ -4,8 +4,7 @@
 #include "runtime/panic.h"
 #include "boot_private.h"
 #include "debug/console.hpp"
-#include "console/console_device.hpp"
-#include "console/console_service.hpp"
+#include "services/console.hpp"
 #include <span>
 
 static void delay(void) {

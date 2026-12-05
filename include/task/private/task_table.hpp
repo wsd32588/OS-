@@ -28,6 +28,13 @@ class TaskTable {
     Process* process_at(int slot_index) noexcept;
     const Process* process_at(int slot_index) const noexcept;
 
+    bool has_children(int parent_pid) const noexcept;
+    void reparent_children(int parent_pid, int new_parent_pid) noexcept;
+    TaskPeekResult peek_child_exit(
+        int parent_pid, int requested_pid, TaskExitInfo& result, int& matched_pid
+    ) const noexcept;
+    Process* find_exited_child(int parent_pid, int child_pid) noexcept;
+
     int high_water() const noexcept;
     int find_slot(int task_id) const noexcept;
     int find_slot_by_pid(int pid) const noexcept;

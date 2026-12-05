@@ -1,6 +1,6 @@
 #include "fs/open_file.hpp"
 
-#include "console/console_service.hpp"
+#include "services/console.hpp"
 #include "runtime/panic.h"
 #include "fs/builtin_fs.hpp"
 #include "storage/disk_file.hpp"

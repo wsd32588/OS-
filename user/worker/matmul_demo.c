@@ -2,7 +2,8 @@
 
 #include <stdint.h>
 
-#include "format_decimal.h"
+#include "glib/format_decimal.h"
+#include "glib/io.h"
 #include "user_api.h"
 
 #define MAT_N 4
@@ -50,17 +51,6 @@ static void matmul_i32(
     }
 }
 
-static int write_text(const char* text) {
-    size_t length = 0;
-    while (text[length] != '\0') {
-        ++length;
-    }
-
-    return user_write_fd(TINYOS_STDOUT_FILENO, text, length) == (long)length
-        ? 0
-        : -1;
-}
-
 static int write_matrix(const int32_t* matrix, size_t n) {
     char line[128];
 
@@ -72,7 +62,7 @@ static int write_matrix(const int32_t* matrix, size_t n) {
         }
         line[pos++] = '\n';
 
-        if (user_write_fd(TINYOS_STDOUT_FILENO, line, pos) != (long)pos) {
+        if (user_write_all(TINYOS_STDOUT_FILENO, line, pos) != 0) {
             return -1;
         }
     }
@@ -83,7 +73,7 @@ static int write_matrix(const int32_t* matrix, size_t n) {
 int matmul_demo_run(void) {
     matmul_i32(mat_a, mat_b, mat_c, MAT_N);
 
-    if (write_text("A * B =\n") != 0) {
+    if (user_write_text(TINYOS_STDOUT_FILENO, "A * B =\n") != 0) {
         return -1;
     }
 

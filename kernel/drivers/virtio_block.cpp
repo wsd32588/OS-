@@ -1,5 +1,6 @@
 #include "drivers/virtio_block.hpp"
 
+#include "lib/kmemory.hpp"
 #include "task/timer.h"
 
 /*
@@ -424,9 +425,7 @@ int virtio_block_read(
     }
 
     // 驱动只在成功时把 DMA 缓冲区复制到调用方的 destination，保留失败时的原内容。
-    for (std::size_t i = 0; i < kSectorSize; ++i) {
-        destination[i] = g_dma_buffer[i];
-    }
+    kmemcpy(destination.data(), g_dma_buffer, kSectorSize);
 
     return 0;
 }
@@ -442,9 +441,7 @@ int virtio_block_write(
         return -1;
     }
 
-    for (std::size_t i = 0; i < kSectorSize; ++i) {
-        g_dma_buffer[i] = source[i];
-    }
+    kmemcpy(g_dma_buffer, source.data(), kSectorSize);
 
     return submit_block_request(sector, BlockRequestType::Out);
 }

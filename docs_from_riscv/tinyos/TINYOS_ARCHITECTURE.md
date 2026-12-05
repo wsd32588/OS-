@@ -75,7 +75,7 @@ VirtIO MMIO 块设备 + 单槽块缓存
 | `kernel/console/` | 控制台设备、输入队列、用户控制台服务 |
 | `kernel/drivers/` | UART 和 VirtIO block 驱动 |
 | `kernel/storage/` | block cache、superblock、inode、目录、bitmap、磁盘文件 |
-| `kernel/user/` | 用户 ELF 镜像、用户入口、用户 ELF 解析 |
+| `kernel/loader/` | 用户 ELF 镜像、用户入口、用户 ELF 解析 |
 | `include/` | 公共/内部接口头文件 |
 | `user/` | 用户态 shell、worker、syscall 汇编、用户链接脚本 |
 | `test/` | 宿主单元/集成测试、QEMU/进程回归脚本 |
@@ -255,7 +255,7 @@ user
 | 对象 | 位置 | 关键点 |
 | --- | --- | --- |
 | `task` | `include/task/private/task.hpp` | 内核/用户任务元数据，保存上下文、状态、ID、`Process*` |
-| `TaskTable` | `include/task/private/task_table.hpp` | 固定 5 槽；分配、回收、高水位、ID 查找 |
+| `TaskTable` | `include/task/private/task_table.hpp` | 固定 5 槽；执行槽分配、回收、ID 查找，以及按 PID 查询和收养进程记录 |
 | `Process` | `include/process/process.hpp` | 用户地址空间、FD 表、退出信息、父 ID |
 
 任务状态：
@@ -268,9 +268,9 @@ TASK_UNUSED / TASK_READY / TASK_RUNNING / TASK_DEAD / TASK_BLOCKED
 
 | 对象 | 位置 | 关键点 |
 | --- | --- | --- |
-| `UserAddressSpace` | `include/mm/user_address_space.h` | 拥有私有根页表，借用内核根 |
-| `UserMemory` | `include/mm/user_memory.h` | 最多 16 个用户页；代码、栈、数据页记录 |
-| `UserElfLayout` / `UserMemoryLayout` | `include/user/user_elf.h`、`include/mm/user_loader.h` | ELF 段来源与目标 VA 布局 |
+| `UserAddressSpace` | `include/mm/user_address_space/user_address_space.h` | 拥有私有根页表，借用内核根 |
+| `UserMemory` | `include/mm/user_address_space/user_memory.h` | 最多 16 个用户页；代码、栈、数据页记录 |
+| `UserElfLayout` / `UserMemoryLayout` | `include/loader/user_elf.h`、`include/loader/user_loader.h` | ELF 段来源与目标 VA 布局 |
 
 生命周期规则：
 
@@ -313,7 +313,7 @@ close    -> 引用计数 -1，归零时释放池槽
 | --- | --- | --- |
 | `InputQueue` | `include/console/input_queue.hpp` | 固定 256 字节环形队列 |
 | `ConsoleDevice` | `include/console/console_device.hpp` | 持有队列和硬件收发回调 |
-| `ConsoleService` | `include/console/console_service.hpp` | 全局控制台配置、用户 IO、read/write/commit |
+| `ConsoleService` | `include/services/console.hpp` | 全局控制台配置、用户 IO、read/write/commit |
 
 `ConsoleInputMode`：
 
@@ -470,16 +470,16 @@ data           : 文件/目录数据扇区
 
 | 函数/对象 | 头文件 | 实现 |
 | --- | --- | --- |
-| `pmm_init` | `include/mm/pmm.h` | `kernel/mm/pmm.cpp` |
+| `pmm_init` | `include/mm/physical/pmm.h` | `kernel/mm/physical/pmm.cpp` |
 | `pmm_alloc_page` / `pmm_free_page` / `pmm_available_pages` | 同上 | 同上 |
 | `sv39_create_page_table` | `include/arch/riscv/vm.h` | `kernel/arch/riscv/vm.cpp` |
 | `sv39_map_page` / `sv39_unmap_page` / `sv39_query_page` | 同上 | 同上 |
 | `sv39_reclaim_empty_tables` | 同上 | 同上 |
-| `user_copy_from` / `user_copy_to` | `include/mm/user_access.h` | `kernel/mm/user_access.cpp` |
-| `copy_readable_user` / `copy_writable_user` | `include/mm/user_access.hpp` | 同上 |
-| `user_address_space_create` / `clone` / `release` | `include/mm/user_address_space.h` | `kernel/mm/user_address_space.cpp` |
-| `user_memory_load_elf` / `load_user_elf` | `include/mm/user_loader.h` / `.hpp` | `kernel/mm/user_loader.cpp` |
-| `user_memory_release` / `user_memory_find_page` | `include/mm/user_memory.h` | `kernel/mm/user_memory.cpp` |
+| `user_copy_from` / `user_copy_to` | `include/mm/user_address_space/user_access.h` | `kernel/mm/user_address_space/user_access.cpp` |
+| `copy_readable_user` / `copy_writable_user` | `include/mm/user_address_space/user_access.hpp` | 同上 |
+| `user_address_space_create` / `clone` / `release` | `include/mm/user_address_space/user_address_space.h` | `kernel/mm/user_address_space/user_address_space.cpp` |
+| `user_memory_load_elf` / `load_user_elf` | `include/loader/user_loader.h` / `.hpp` | `kernel/loader/user_loader.cpp` |
+| `user_memory_release` / `user_memory_find_page` | `include/mm/user_address_space/user_memory.h` | `kernel/mm/user_address_space/user_memory.cpp` |
 
 ### 9.3 任务、调度、进程
 
@@ -522,7 +522,7 @@ data           : 文件/目录数据扇区
 | --- | --- | --- |
 | `uart_putchar` / `uart_puts` / `uart_put_hex` / `uart_try_getchar` | `include/drivers/uart.h` | `kernel/drivers/uart.c` |
 | `virtio_block_init` / `read` / `write` | `include/drivers/virtio_block.hpp` | `kernel/drivers/virtio_block.cpp` |
-| `configure_console` | `include/console/console_service.hpp` | `kernel/console/console_service.cpp` |
+| `configure_console` | `include/services/console.hpp` | `kernel/console/console_service.cpp` |
 | `console_user_io_enabled` / `console_ready` | 同上 | 同上 |
 | `poll_console_input` / `read_console_current` / `commit_console_read` / `write_console` | 同上 | 同上 |
 | `ConsoleDevice::configure` / `poll_input` / `read_current` / `commit_read` / `write` | `include/console/console_device.hpp` | `kernel/console/console_device.cpp` |
@@ -566,7 +566,7 @@ data           : 文件/目录数据扇区
 | --- | --- |
 | 启动卡住/无输出 | `kernel/arch/riscv/entry.S`、`kernel/boot/main.cpp`、`boot_stages.cpp` |
 | 页表/地址翻译异常 | `kernel/arch/riscv/vm.cpp`、`include/arch/riscv/vm.h`、`kernel/arch/riscv/vm_arch.c` |
-| 用户 page fault | `kernel/arch/riscv/trap.c`、`kernel/mm/user_access.cpp`、`user_address_space.cpp` |
+| 用户 page fault | `kernel/arch/riscv/trap.c`、`kernel/mm/user_address_space/user_access.cpp`、`user_address_space.cpp` |
 | syscall 不返回/原地循环 | `kernel/arch/riscv/trap_entry.S`、`kernel/task/syscall_dispatch.cpp` 的 `sepc += 4` |
 | fork/exec/wait 异常 | `kernel/task/sched.cpp`、`kernel/task/user/user_task_*.cpp`、`kernel/process/process.cpp` |
 | open/read/close 异常 | `kernel/fs/file_syscall.cpp`、`file_service.cpp`、`open_file.cpp` |

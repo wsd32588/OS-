@@ -1,5 +1,7 @@
 #include "storage/block_cache.hpp"
 
+#include "lib/kmemory.hpp"
+
 namespace tinyos::storage {
 void BlockCache::invalidate_clean() noexcept {
     if (!dirty_) {
@@ -54,9 +56,7 @@ int BlockCache::read(
     }
 
     // 把槽内容完整复制给调用方。
-    for (size_t i = 0; i < destination.size(); ++i) {
-        destination[i] = data_[i];
-    }
+    kmemmove(destination.data(), data_, destination.size());
 
     // 只有读成功后才更新槽身份。
     sector_ = sector;
@@ -87,9 +87,7 @@ int BlockCache::write(
     }
 
     // 把新内容复制进缓存槽，但不立即访问设备。
-    for (size_t i = 0; i < source.size(); ++i) {
-        data_[i] = source[i];
-    }
+    kmemmove(data_, source.data(), source.size());
 
     valid_ = true;
     dirty_ = true;

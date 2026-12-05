@@ -1,6 +1,7 @@
 #include "shell.h"
 
-#include "format_decimal.h"
+#include "glib/format_decimal.h"
+#include "glib/io.h"
 #include "lib/string.h"
 #include "runtime/user_api.h"
 
@@ -33,7 +34,7 @@ static void report_child(
         used = user_append_decimal(line, used, *detail);
     }
     line[used++] = '\n';
-    (void)user_write_fd(TINYOS_STDERR_FILENO, line, used);
+    (void)user_write_all(TINYOS_STDERR_FILENO, line, used);
 }
 
 static int wait_for_child(const ForegroundChild* child) {
@@ -91,7 +92,7 @@ void shell_run_pipeline(const ShellCommand* command) {
 
     int ends[2];
     if (user_pipe(ends) < 0) {
-        (void)shell_write_line(TINYOS_STDERR_FILENO, "[shell] pipe failed\n");
+        (void)user_write_text(TINYOS_STDERR_FILENO, "[shell] pipe failed\n");
         return;
     }
 

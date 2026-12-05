@@ -1,11 +1,6 @@
-#ifndef TINYOS_USER_FORMAT_DECIMAL_H
-#define TINYOS_USER_FORMAT_DECIMAL_H
+#include "glib/format_decimal.h"
 
-#include <stddef.h>
-#include <stdint.h>
-
-// Allow 20 bytes from pos for any signed 64-bit value. No NUL is appended.
-static inline size_t user_append_decimal(char* buffer, size_t pos, int64_t value) {
+size_t user_append_decimal(char* buffer, size_t pos, int64_t value) {
     uint64_t magnitude = (uint64_t)value;
     if (value < 0) {
         buffer[pos++] = '-';
@@ -24,5 +19,3 @@ static inline size_t user_append_decimal(char* buffer, size_t pos, int64_t value
     }
     return pos;
 }
-
-#endif

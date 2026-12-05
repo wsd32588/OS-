@@ -2,7 +2,7 @@
 #define TINYOS_TEST_PROCESS_REGRESSION_PROBE_HPP
 
 #include "arch/riscv/trap.h"
-#include "mm/user_address_space.h"
+#include "mm/user_address_space/user_address_space.h"
 #include "task/private/task.hpp"
 
 extern "C" {

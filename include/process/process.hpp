@@ -1,7 +1,7 @@
 #ifndef TINYOS_PROCESS_HPP
 #define TINYOS_PROCESS_HPP
 
-#include "mm/user_address_space.h"
+#include "mm/user_address_space/user_address_space.h"
 #include "task/task_exit_info.h"
 #include "lib/fixed_slots.hpp"
 

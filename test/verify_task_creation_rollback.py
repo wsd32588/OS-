@@ -11,7 +11,7 @@ PROBE = r'''
 #include "rollback_probe.hpp"
 
 #include "drivers/uart.h"
-#include "mm/pmm.h"
+#include "mm/physical/pmm.h"
 #include "arch/riscv/vm_arch.h"
 extern char __text_start[], __text_end[], __rodata_start[], __rodata_end[], __data_start[], __data_end[];
 

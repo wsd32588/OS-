@@ -2,9 +2,9 @@
 
 #include <span>
 
-#include "mm/user_loader.h"
+#include "loader/user_loader.h"
 #include "arch/riscv/vm.h"
-#include "user/user_elf.h"
+#include "loader/user_elf.h"
 
 namespace tinyos {
 int configure_builtin_spawn(

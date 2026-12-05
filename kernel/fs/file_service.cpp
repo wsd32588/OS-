@@ -1,6 +1,7 @@
+#include "services/files.hpp"
 #include "fs/file_service.hpp"
 
-#include "console/console_service.hpp"
+#include "services/console.hpp"
 #include "fs/open_flags.h"
 #include "fs/open_file.hpp"
 #include "private/path.hpp"

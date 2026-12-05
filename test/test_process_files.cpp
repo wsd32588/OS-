@@ -6,6 +6,7 @@
 #include <cstring>
 #include <span>
 
+#include "services/files.hpp"
 #include "fs/file_service.hpp"
 #include "fs/file_syscall.hpp"
 #include "fs/open_file.hpp"

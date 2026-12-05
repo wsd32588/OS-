@@ -1,7 +1,7 @@
 #include "arch/riscv/vm.h"
 
 #include "arch/riscv/page_table_entry.hpp"
-#include "mm/pmm.h"
+#include "mm/physical/pmm.h"
 
 #include <stddef.h>
 

@@ -1,6 +1,6 @@
 #include "boot_private.h"
 
-#include "mm/user_address_space.h"
+#include "mm/user_address_space/user_address_space.h"
 #include "process/builtin_program.hpp"
 #include "runtime/panic.h"
 #include "task/builtin_program.h"

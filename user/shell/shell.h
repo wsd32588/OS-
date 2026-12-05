@@ -51,7 +51,6 @@ struct ShellBuiltin {
 };
 
 const ShellBuiltin* shell_find_builtin(const char* name);
-int shell_write_line(int fd, const char* message);
 ShellReadResult shell_read_line(char line[static SHELL_LINE_CAPACITY], bool* skip_lf);
 ShellParseResult shell_parse_line(char* line, ShellCommand* command);
 void shell_run_external(const ShellCommand* command);

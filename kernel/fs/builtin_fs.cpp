@@ -1,4 +1,6 @@
 #include "fs/builtin_fs.hpp"
+
+#include "lib/kmemory.hpp"
 #include "private/path.hpp"
 namespace tinyos::fs {
 
@@ -57,9 +59,7 @@ long BuiltinFile::read_at(
         return -1;
     }
 
-    for (size_t i = 0; i < count; ++i) {
-        destination[i] = bytes[offset + i];
-    }
+    kmemmove(destination.data(), bytes.data() + offset, count);
 
     return static_cast<long>(count);
 }

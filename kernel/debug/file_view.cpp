@@ -1,26 +1,37 @@
 #include "debug/file_view.hpp"
 
 #include "fs/builtin_fs.hpp"
+#include "mm/heap.hpp"
+
 namespace tinyos::debug {
 int cat_file(
     const fs::BuiltinFile& file, const ConsoleOutput& output
 ) noexcept {
-    unsigned char buffer[64]{};
-    size_t offset = 0;
-    for (;;){
-        long count = file.read_at(offset, buffer);
-        if (count < 0) {
-            return -1;
-        } else if (count == 0) {
-            return 0;
-        }
+    if (file.bytes.empty()) {
+        return 0;
+    }
 
+    constexpr size_t kChunkSize = 64;
+    const size_t capacity = file.bytes.size() < kChunkSize ? file.bytes.size() : kChunkSize;
+    auto* data = static_cast<unsigned char*>(mm::kmalloc(capacity));
+    if (data == nullptr) {
+        return -1;
+    }
+
+    const std::span<unsigned char> buffer{data, capacity};
+    size_t offset = 0;
+    long count = file.read_at(offset, buffer);
+    while (count > 0) {
         output.write(
             output.context,
-            {reinterpret_cast<const char*>(buffer),
+            {reinterpret_cast<const char*>(data),
             static_cast<size_t>(count)});
         offset += static_cast<size_t>(count);
+        count = file.read_at(offset, buffer);
     }
+
+    mm::kfree(data);
+    return count < 0 ? -1 : 0;
 }
 
 int hex_file(

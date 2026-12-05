@@ -15,7 +15,7 @@ include kernel/storage/storage.mk
 include kernel/task/task.mk
 include kernel/process/process.mk
 include kernel/runtime/runtime.mk
-include kernel/user/user.mk
+include kernel/loader/loader.mk
 include kernel/drivers/drivers.mk
 include lib/lib.mk
 
@@ -24,5 +24,5 @@ KERNEL_OBJS := \
     $(addprefix $(BUILD_DIR)/,$(addsuffix .o,$(basename $(KERNEL_SRCS)))) \
     $(KERNEL_EXTRA_OBJS)
 
-$(KERNEL_ELF): $(KERNEL_OBJS) $(KERNEL_LINKER_SCRIPT)
-	$(LD) $(KERNEL_LDFLAGS) -T $(KERNEL_LINKER_SCRIPT) $(KERNEL_OBJS) -o $@
+$(KERNEL_ELF): $(KERNEL_OBJS) $(KLIB) $(KERNEL_LINKER_SCRIPT)
+	$(LD) $(KERNEL_LDFLAGS) -T $(KERNEL_LINKER_SCRIPT) $(KERNEL_OBJS) $(KLIB) -o $@

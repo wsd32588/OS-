@@ -1,17 +1,10 @@
 #ifndef TINYOS_CONSOLE_CONSOLE_DEVICE_HPP
 #define TINYOS_CONSOLE_CONSOLE_DEVICE_HPP
 #include <span>
+#include "console/console_io.hpp"
 #include "console/input_queue.hpp"
 
-namespace tinyos::console {   
-struct ConsoleIo {
-    void* context{};
-    int (*try_read)(void*) noexcept{};
-    void (*write) (
-        void*, std::span<const unsigned char>
-    ) noexcept{};
-};
-
+namespace tinyos::console {
 class ConsoleDevice {
 public:
     constexpr ConsoleDevice() noexcept = default;

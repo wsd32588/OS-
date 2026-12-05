@@ -1,36 +1,18 @@
 #include "fs/file_syscall.h"
 #include "fs/file_syscall.hpp"
+#include "services/files.hpp"
 
-#include "arch/riscv/trap.h"
-#include "console/console_service.hpp"
+#include "services/console.hpp"
 #include "fs/builtin_fs.hpp"
 #include "fs/file_service.hpp"
 #include "fs/open_file.hpp"
-#include "mm/user_access.h"
+#include "mm/user_address_space/user_access.h"
 #include "process/bind.hpp"
 #include "process/process.hpp"
 #include "runtime/panic.h"
 #include "task/syscall.h"
 
 namespace tinyos::fs {
-long dispatch_file_syscall(Process& process, const trap_frame& frame) noexcept {
-    switch (frame.a7) {
-    case SYSCALL_CLOSE:
-        return syscall_close(process, static_cast<long>(frame.a0));
-    case SYSCALL_WRITE_FD:
-        return syscall_write_fd(process, static_cast<long>(frame.a0), frame.a1, frame.a2);
-    case SYSCALL_DUP2:
-        return syscall_dup2(process, static_cast<long>(frame.a0), static_cast<long>(frame.a1));
-    case SYSCALL_READ_DISK_DIR: {
-        return fs_syscall_read_disk_dir(process.root(), frame.a0, frame.a1);
-    }
-    case SYSCALL_PIPE:
-        return fs::syscall_pipe(process, static_cast<uintptr_t>(frame.a0));
-    default:
-        return -1;
-    }
-}
-
 long syscall_open_file(
     Process& process,
     uintptr_t path_address,
@@ -204,6 +186,30 @@ long syscall_pipe(Process& process, uintptr_t fd_address) noexcept {
 
     return 0;
 }
+
+long syscall_read_disk_dir(
+    Process& process,
+    uint64_t index,
+    uintptr_t destination_address
+) noexcept {
+    const Sv39PageTable* root = process.root();
+    if (root == nullptr || destination_address == 0) {
+        return -1;
+    }
+
+    char name[SYSCALL_DISK_DIR_NAME_BYTES]{};
+    const long result = read_disk_root_entry(index, name);
+
+    if (result != 1) {
+        return result;
+    }
+
+    if (user_copy_to(root, destination_address, name, sizeof(name)) != SV39_OK) {
+        return -1;
+    }
+
+    return 1;
+}
 }
 
 extern "C" long fs_syscall_read_file(
@@ -259,27 +265,4 @@ extern "C" long fs_syscall_read_file(
     }
 
     return count;
-}
-
-extern "C" long fs_syscall_read_disk_dir(
-    const Sv39PageTable *root,
-    uint64_t index,
-    uintptr_t destination_address
-) {
-    if (root == nullptr || destination_address == 0) {
-        return -1;
-    }
-
-    char name[SYSCALL_DISK_DIR_NAME_BYTES]{};
-    const long result = tinyos::fs::read_disk_root_entry(index, name);
-
-    if (result != 1) {
-        return result;
-    }
-
-    if (user_copy_to(root, destination_address, name, sizeof(name)) != SV39_OK) {
-        return -1;
-    }
-
-    return 1;
 }

@@ -6,11 +6,13 @@
 #include "arch/riscv/trap.h"
 #include "drivers/uart.h"
 #include "fs/file_syscall.h"
-#include "mm/user_access.h"
+#include "fs/file_syscall.hpp"
+#include "mm/user_address_space/user_access.h"
 #include "process/process.hpp"
 #include "process/spawn.h"
 
 #include "task/builtin_program.h"
+#include "task/private/syscall_context.hpp"
 #include "task/sched.h"
 #include "task/task_exit_result.h"
 #include "task/timer.h"
@@ -179,15 +181,43 @@ trap_frame* finish_exec(trap_frame* frame, int result) {
     return frame;
 }
 
+template <auto Operation, typename... Args>
+trap_frame* handle_process_file(trap_frame* frame, Args... args) {
+    tinyos::Process* process = tinyos::current_user_process_for_syscall(frame);
+    return return_result(frame, process == nullptr ? -1 : Operation(*process, args...));
+}
+
 trap_frame* handle_read_fd(trap_frame* frame) {
-    return return_result(frame, sched_read_fd(
-        frame, static_cast<long>(frame->a0), frame->a1, frame->a2));
+    return handle_process_file<tinyos::fs::syscall_read>(
+        frame, static_cast<long>(frame->a0), frame->a1, frame->a2);
 }
 
 template <bool ExplicitFlags>
 trap_frame* handle_open_fd(trap_frame* frame) {
     const uint64_t flags = ExplicitFlags ? frame->a2 : 0;
-    return return_result(frame, sched_open_fd(frame, frame->a0, frame->a1, flags));
+    return handle_process_file<tinyos::fs::syscall_open_file>(frame, frame->a0, frame->a1, flags);
+}
+
+trap_frame* handle_close_fd(trap_frame* frame) {
+    return handle_process_file<tinyos::fs::syscall_close>(frame, static_cast<long>(frame->a0));
+}
+
+trap_frame* handle_dup2(trap_frame* frame) {
+    return handle_process_file<tinyos::fs::syscall_dup2>(
+        frame, static_cast<long>(frame->a0), static_cast<long>(frame->a1));
+}
+
+trap_frame* handle_write_fd(trap_frame* frame) {
+    return handle_process_file<tinyos::fs::syscall_write_fd>(
+        frame, static_cast<long>(frame->a0), frame->a1, frame->a2);
+}
+
+trap_frame* handle_pipe(trap_frame* frame) {
+    return handle_process_file<tinyos::fs::syscall_pipe>(frame, frame->a0);
+}
+
+trap_frame* handle_read_disk_dir(trap_frame* frame) {
+    return handle_process_file<tinyos::fs::syscall_read_disk_dir>(frame, frame->a0, frame->a1);
 }
 
 template <bool ExplicitProgram>
@@ -233,10 +263,6 @@ trap_frame* handle_create_thread(trap_frame* frame) {
         frame, frame->a0, frame->a1, frame->a2));
 }
 
-trap_frame* handle_file_syscall(trap_frame* frame) {
-    return return_result(frame, sched_file_syscall(frame));
-}
-
 using SyscallHandler = trap_frame* (*)(trap_frame*);
 constexpr auto kHandlers = [] {
     std::array<SyscallHandler, SYSCALL_MUTEX_UNLOCK + 1> handlers{};
@@ -256,14 +282,14 @@ constexpr auto kHandlers = [] {
     handlers[SYSCALL_READ_FILE] = handle_read_file;
     handlers[SYSCALL_OPEN] = handle_open_fd<false>;
     handlers[SYSCALL_READ] = handle_read_fd;
-    handlers[SYSCALL_CLOSE] = handle_file_syscall;
-    handlers[SYSCALL_WRITE_FD] = handle_file_syscall;
+    handlers[SYSCALL_CLOSE] = handle_close_fd;
+    handlers[SYSCALL_WRITE_FD] = handle_write_fd;
     handlers[SYSCALL_EXEC_PATH] = handle_exec_path;
     handlers[SYSCALL_EXEC_PATH_ARGS] = handle_exec_path_args;
-    handlers[SYSCALL_DUP2] = handle_file_syscall;
+    handlers[SYSCALL_DUP2] = handle_dup2;
     handlers[SYSCALL_OPEN_FLAGS] = handle_open_fd<true>;
-    handlers[SYSCALL_READ_DISK_DIR] = handle_file_syscall;
-    handlers[SYSCALL_PIPE] = handle_file_syscall;
+    handlers[SYSCALL_READ_DISK_DIR] = handle_read_disk_dir;
+    handlers[SYSCALL_PIPE] = handle_pipe;
     handlers[SYSCALL_CREATE_THREAD] = handle_create_thread;
     handlers[SYSCALL_WAITTID] = handle_waittid;
     handlers[SYSCALL_WAITTID_BLOCKING] = handle_waittid_blocking;

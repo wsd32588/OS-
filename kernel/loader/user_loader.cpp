@@ -1,9 +1,9 @@
-#include "mm/user_loader.hpp"
-#include "mm/pmm.h"
-#include "user/user_image.hpp"
+#include "loader/user_loader.hpp"
+#include "mm/physical/pmm.h"
+#include "loader/user_image.hpp"
 #include "arch/riscv/vm_arch.h"
 #include "mm/address.hpp"
-#include "mm/user_address_space.h"
+#include "mm/user_address_space/user_address_space.h"
 
 #include <span>
 

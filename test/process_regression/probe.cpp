@@ -2,7 +2,7 @@
 
 #include "arch/riscv/vm_arch.h"
 #include "drivers/uart.h"
-#include "mm/pmm.h"
+#include "mm/physical/pmm.h"
 #include "task/builtin_program.h"
 #include "task/syscall.h"
 

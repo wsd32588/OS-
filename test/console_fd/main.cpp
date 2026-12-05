@@ -7,7 +7,8 @@
 #include <cstring>
 #include <string_view>
 
-#include "console/console_service.hpp"
+#include "services/console.hpp"
+#include "services/files.hpp"
 #include "fs/builtin_fs.hpp"
 #include "fs/file_descriptor_table.hpp"
 #include "fs/file_service.hpp"

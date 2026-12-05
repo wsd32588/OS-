@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <array>
 
-#include "console/console_service.hpp"
+#include "services/console.hpp"
 #include "user_memory_fixture.hpp"
 
 namespace {

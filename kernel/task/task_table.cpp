@@ -1,6 +1,15 @@
 #include "task/private/task_table.hpp"
 
 namespace tinyos {
+namespace {
+bool is_child(const Process& process, int parent_pid) noexcept {
+    return process.pid() >= 0 && process.parent_id() == parent_pid;
+}
+
+bool has_exit_reason(TaskExitReason reason) noexcept {
+    return reason == TASK_EXIT_REQUESTED || reason == TASK_EXIT_FAULT;
+}
+} // namespace
 
 int TaskTable::reset() {
     for (int i = 0; i < kCapacity; ++i) {
@@ -71,6 +80,57 @@ Process* TaskTable::process_at(int slot_index) noexcept {
 
 const Process* TaskTable::process_at(int slot_index) const noexcept {
     return process_.at(slot_index);
+}
+
+bool TaskTable::has_children(int parent_pid) const noexcept {
+    return process_.find_if(kCapacity, [parent_pid](const Process& process) {
+        return is_child(process, parent_pid);
+    }) >= 0;
+}
+
+void TaskTable::reparent_children(int parent_pid, int new_parent_pid) noexcept {
+    for (int i = 0; i < kCapacity; ++i) {
+        Process& child = process_[i];
+        if (is_child(child, parent_pid)) {
+            child.set_parent_id(new_parent_pid);
+        }
+    }
+}
+
+TaskPeekResult TaskTable::peek_child_exit(
+    int parent_pid, int requested_pid, TaskExitInfo& result, int& matched_pid
+) const noexcept {
+    bool has_matching_child = false;
+    for (int i = 0; i < kCapacity; ++i) {
+        const Process& child = *process_.at(i);
+        if (!is_child(child, parent_pid) ||
+            (requested_pid >= 0 && child.pid() != requested_pid)) {
+            continue;
+        }
+
+        has_matching_child = true;
+        const TaskExitInfo& info = child.exit_info();
+        if (info.reason == TASK_EXIT_NONE) {
+            // A later matching child may already have exited.
+            continue;
+        }
+        if (!child.resources_empty() || !has_exit_reason(info.reason)) {
+            return TASK_PEEK_INVALID;
+        }
+
+        matched_pid = child.pid();
+        result = info;
+        return TASK_PEEK_FOUND;
+    }
+    return has_matching_child ? TASK_PEEK_RUNNING : TASK_PEEK_INVALID;
+}
+
+Process* TaskTable::find_exited_child(int parent_pid, int child_pid) noexcept {
+    const int slot = process_.find_if(kCapacity, [=](const Process& child) {
+        return is_child(child, parent_pid) && child.pid() == child_pid &&
+               has_exit_reason(child.exit_info().reason);
+    });
+    return process_.at(slot);
 }
 
 TaskTable::RecycleResult TaskTable::recycle_dead_slot(int slot_index) {

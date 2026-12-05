@@ -64,11 +64,6 @@ int task_create_user(
     uintptr_t user_argument
 );
 
-long sched_open_fd(
-    struct trap_frame* frame, uintptr_t path_address, uint64_t path_length, uint64_t flags);
-long sched_read_fd(
-    struct trap_frame* frame, long fd, uintptr_t destination, uint64_t length);
-long sched_file_syscall(struct trap_frame* frame);
 long sched_create_thread(
     struct trap_frame* frame, uintptr_t entry, uintptr_t stack_top, uintptr_t argument
 );

@@ -1,5 +1,6 @@
-#include "console/console_service.hpp"
+#include "services/console.hpp"
 
+#include "console/console_device.hpp"
 
 namespace tinyos::console {
     

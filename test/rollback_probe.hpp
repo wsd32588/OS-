@@ -1,6 +1,6 @@
 #pragma once
 
-#include "mm/user_address_space.h"
+#include "mm/user_address_space/user_address_space.h"
 
 inline bool same_user_memory(const UserMemory& left, const UserMemory& right) {
     if (left.root != right.root || left.page_count != right.page_count) {

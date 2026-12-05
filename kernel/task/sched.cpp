@@ -10,8 +10,8 @@
 #include "task/private/user_task.hpp"
 #include "task/task_exit_result.h"
 #include "task/syscall.h"
-#include "mm/user_access.h"
-#include "fs/file_syscall.hpp"
+#include "mm/user_address_space/user_access.h"
+#include "task/private/syscall_context.hpp"
 
 
 namespace {
@@ -360,8 +360,8 @@ TaskPeekResult task_peek_exit(
         return TASK_PEEK_INVALID;
     }
 
-    return tinyos::user_task::peek_exit(
-        g_task_table, *parent, requested_id, *result_out, *matched_id_out);
+    return g_task_table.peek_child_exit(
+        parent->proc->pid(), requested_id, *result_out, *matched_id_out);
 }
 
 
@@ -375,7 +375,7 @@ int task_reap(int pid) {
         return -1;
     }
 
-    tinyos::Process* process = tinyos::user_task::find_exited_child(g_task_table, *parent, pid);
+    tinyos::Process* process = g_task_table.find_exited_child(parent->proc->pid(), pid);
     if (process == nullptr) {
         return -1;
     }
@@ -427,32 +427,9 @@ static struct task* current_user_task_for_syscall(struct trap_frame* frame) {
     return current_user_task(frame);
 }
 
-long sched_open_fd(
-    struct trap_frame* frame,
-    uintptr_t path_address,
-    uint64_t path_length,
-    uint64_t flags
-) {
+tinyos::Process* tinyos::current_user_process_for_syscall(trap_frame* frame) noexcept {
     task* current = current_user_task_for_syscall(frame);
-    if (current == nullptr) {
-        return -1;
-    }
-
-    return tinyos::fs::syscall_open_file(*current->proc, path_address, path_length, flags);
-}
-
-long sched_read_fd(
-    struct trap_frame* frame,
-    long fd,
-    uintptr_t destination,
-    uint64_t length
-) {
-    task* current = current_user_task_for_syscall(frame);
-    if (current == nullptr) {
-        return -1;
-    }
-
-    return tinyos::fs::syscall_read(*current->proc, fd, destination, length);
+    return current == nullptr ? nullptr : current->proc;
 }
 
 int sched_fork_current(trap_frame* frame) {
@@ -757,15 +734,6 @@ struct trap_frame* sched_on_sleep(
 const Sv39PageTable* sched_current_user_root(void) {
     const struct task* current = current_user_task_metadata();
     return current == nullptr ? nullptr : current->proc->root();
-}
-
-long sched_file_syscall(struct trap_frame* frame) {
-    task* current = current_user_task_for_syscall(frame);
-    if (current == nullptr) {
-        return -1;
-    }
-
-    return tinyos::fs::dispatch_file_syscall(*current->proc, *frame);
 }
 
 int scheduler_start(void) {

@@ -1,5 +1,6 @@
 #include "shell.h"
 
+#include "glib/io.h"
 #include "runtime/user_api.h"
 
 int main(unsigned long argument) {
@@ -9,7 +10,7 @@ int main(unsigned long argument) {
     bool skip_lf = false;
 
     for (;;) {
-        if (shell_write_line(TINYOS_STDOUT_FILENO, "tinyos> ") != 0) {
+        if (user_write_text(TINYOS_STDOUT_FILENO, "tinyos> ") != 0) {
             break;
         }
         const ShellReadResult read = shell_read_line(line, &skip_lf);
@@ -22,7 +23,7 @@ int main(unsigned long argument) {
             ? shell_parse_line(line, &command)
             : SHELL_PARSE_INVALID;
         if (parsed == SHELL_PARSE_INVALID) {
-            (void)shell_write_line(TINYOS_STDERR_FILENO, "[shell] invalid line\n");
+            (void)user_write_text(TINYOS_STDERR_FILENO, "[shell] invalid line\n");
             continue;
         }
         if (parsed == SHELL_PARSE_EMPTY) {
@@ -47,6 +48,6 @@ int main(unsigned long argument) {
         }
     }
 
-    (void)shell_write_line(TINYOS_STDERR_FILENO, "[console] I/O failed\n");
+    (void)user_write_text(TINYOS_STDERR_FILENO, "[console] I/O failed\n");
     return 1;
 }

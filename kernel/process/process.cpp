@@ -1,8 +1,8 @@
 #include "process/process.hpp"
 
 #include "arch/riscv/vm_arch.h"
-#include "mm/pmm.h"
-#include "mm/user_address_space.h"
+#include "mm/physical/pmm.h"
+#include "mm/user_address_space/user_address_space.h"
 #include "process/bind.hpp"
 
 namespace tinyos {

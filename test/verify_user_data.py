@@ -24,9 +24,9 @@ FAULT_MARKER = b"[user fault]"
 # This wrapper checks the actual release used by both EXIT and user faults.
 # Kernel tasks have empty UserMemory and do not produce a data-test marker.
 RELEASE_PROBE = r'''
-#include "mm/user_memory.h"
+#include "mm/user_address_space/user_memory.h"
 #include <stddef.h>
-#include "mm/pmm.h"
+#include "mm/physical/pmm.h"
 #include "drivers/uart.h"
 #include "arch/riscv/vm_arch.h"
 

@@ -1,4 +1,4 @@
-#include "mm/user_address_space.h"
+#include "mm/user_address_space/user_address_space.h"
 
 #include "user_memory_fixture.hpp"
 

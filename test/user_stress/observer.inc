@@ -1,5 +1,5 @@
 // Included only in the isolated stress copy of sched.cpp.
-#include "mm/pmm.h"
+#include "mm/physical/pmm.h"
 #include "task/syscall.h"
 
 namespace {

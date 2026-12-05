@@ -1,4 +1,6 @@
-#include "user/user_image.hpp"
+#include "loader/user_image.hpp"
+
+#include "lib/kmemory.hpp"
 
 int user_image_load_segment(
     void *destination,
@@ -20,15 +22,14 @@ int user_image_load_segment(
         return USER_IMAGE_INVALID_ARGUMENT;
     }
 
-    unsigned char* output = (unsigned char*)destination;
-    const unsigned char* input = (const unsigned char*)image;
-
-    for (size_t i = 0; i < file_size;++i) {
-        output[i] = input[file_offset + i];
+    auto* output = static_cast<unsigned char*>(destination);
+    if (file_size != 0) {
+        const auto* input = static_cast<const unsigned char*>(image);
+        tinyos::kmemmove(output, input + file_offset, file_size);
     }
 
-    for (size_t i = file_size; i < memory_size; ++i) {
-        output[i] = 0;
+    if (file_size < memory_size) {
+        tinyos::kmemset(output + file_size, 0, memory_size - file_size);
     }
 
     return USER_IMAGE_OK;

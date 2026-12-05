@@ -1,7 +1,7 @@
 #ifndef TINYOS_USER_ADDRESS_SPACE_H
 #define TINYOS_USER_ADDRESS_SPACE_H
 
-#include "mm/user_memory.h"
+#include "mm/user_address_space/user_memory.h"
 #include "arch/riscv/vm.h"
 
 #define USER_ADDRESS_SPACE_ROOT_INDEX 1U
