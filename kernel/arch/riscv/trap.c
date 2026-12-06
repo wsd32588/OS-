@@ -38,12 +38,13 @@ void trap_enable_external_irq(void) {
     asm volatile("csrs sie, %0" : : "r"(SIE_SEIE) : "memory");
 }
 
-static void handle_external_irq(void) {
+static struct trap_frame* handle_external_irq(struct trap_frame* frame) {
     const uint32_t source = plic_claim();
     if (source == 0) {
-        return;
+        return frame;
     }
 
+    bool input_added = false;
     if (source == PLIC_UART_IRQ) {
         enum { kUartIrqReadLimit = 32 };
         for (unsigned int i = 0; i < kUartIrqReadLimit; ++i) {
@@ -52,10 +53,13 @@ static void handle_external_irq(void) {
                 break;
             }
             // Drain the device even when the input queue is full.
-            (void)console_enqueue_irq_byte((unsigned char)byte);
+            if (console_enqueue_irq_byte((unsigned char)byte)) {
+                input_added = true;
+            }
         }
     }
     plic_complete(source);
+    return input_added ? sched_on_console_input(frame) : frame;
 }
 
 static int is_user_fault(unsigned long code) {
@@ -93,8 +97,7 @@ struct trap_frame* trap_handler(struct trap_frame* frame) {
     }
 
     if (is_interrupt && code == IRQ_S_EXTERNAL) {
-        handle_external_irq();
-        return frame;
+        return handle_external_irq(frame);
     }
 
     if (!is_interrupt &&

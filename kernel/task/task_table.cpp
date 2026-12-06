@@ -113,11 +113,11 @@ void TaskTable::reparent_children(int parent_pid, int new_parent_pid) noexcept {
 }
 
 TaskPeekResult TaskTable::peek_child_exit(
-    int parent_pid, int requested_pid, TaskExitInfo& result, int& matched_pid
-) const noexcept {
+    int parent_pid, int requested_pid, Process*& child_out
+) noexcept {
     bool has_matching_child = false;
     for (int i = 0; i < kCapacity; ++i) {
-        const Process& child = *process_.at(i);
+        Process& child = process_[i];
         if (!is_child(child, parent_pid) ||
             (requested_pid >= 0 && child.pid() != requested_pid)) {
             continue;
@@ -133,19 +133,10 @@ TaskPeekResult TaskTable::peek_child_exit(
             return TASK_PEEK_INVALID;
         }
 
-        matched_pid = child.pid();
-        result = info;
+        child_out = &child;
         return TASK_PEEK_FOUND;
     }
     return has_matching_child ? TASK_PEEK_RUNNING : TASK_PEEK_INVALID;
-}
-
-Process* TaskTable::find_exited_child(int parent_pid, int child_pid) noexcept {
-    const int slot = process_.find_if(kCapacity, [=](const Process& child) {
-        return is_child(child, parent_pid) && child.pid() == child_pid &&
-               has_exit_reason(child.exit_info().reason);
-    });
-    return process_.at(slot);
 }
 
 TaskTable::RecycleResult TaskTable::recycle_dead_slot(int slot_index) {
@@ -164,10 +155,10 @@ TaskTable::RecycleResult TaskTable::recycle_dead_slot(int slot_index) {
     return RecycleResult::Ok;
 }
 
-int TaskTable::allocate(task_kind kind, task** task_out, Process* existing_process) {
+int TaskTable::allocate(task_kind kind, task** task_out, Bind* existing_bind) {
     if (task_out == nullptr ||
         next_task_id_ > (uint64_t)__INT_MAX__ ||
-        (existing_process != nullptr && kind != TASK_KIND_USER)) {
+        (existing_bind != nullptr && kind != TASK_KIND_USER)) {
         return -1;
     }
 
@@ -183,19 +174,17 @@ int TaskTable::allocate(task_kind kind, task** task_out, Process* existing_proce
     }
 
     BindHandle handle{};
-    Bind* bind = nullptr;
     task** member = nullptr;
-    if (existing_process != nullptr) {
-        handle = existing_process->binding_;
-        bind = binding(handle);
-        if (bind == nullptr || bind->process != existing_process ||
-            existing_process->pid() < 0 ||
-            existing_process->exit_info().reason != TASK_EXIT_NONE) {
+    if (existing_bind != nullptr) {
+        const Process* process = existing_bind->process;
+        if (process == nullptr || process->binding_.index >= kCapacity ||
+            process->pid() < 0 || process->exit_info().reason != TASK_EXIT_NONE) {
             return -1;
         }
-        for (std::size_t index = 1; index < bind->members.size(); ++index) {
-            if (bind->members[index] == nullptr) {
-                member = &bind->members[index];
+        handle = process->binding_;
+        for (std::size_t index = 1; index < existing_bind->members.size(); ++index) {
+            if (existing_bind->members[index] == nullptr) {
+                member = &existing_bind->members[index];
                 break;
             }
         }
@@ -211,7 +200,7 @@ int TaskTable::allocate(task_kind kind, task** task_out, Process* existing_proce
         }
 
         Process& process = process_[process_slot];
-        bind = binding(handle);
+        Bind* bind = binding(handle);
         bind->process = &process;
         bind->address_space = &process.user_space_;
         process.binding_ = handle;
@@ -251,15 +240,19 @@ void TaskTable::release_binding(BindHandle handle, Bind& bind) noexcept {
     bind.members.fill(nullptr);
 }
 
-bool TaskTable::retire_binding(task& execution) noexcept {
-    Bind* bind = binding(execution.binding);
-    if (execution.state != TASK_DEAD || bind == nullptr) {
+bool TaskTable::retire_binding(task& execution, Bind& bind) noexcept {
+    if (execution.state != TASK_DEAD || bind.process == nullptr) {
+        return false;
+    }
+    const BindHandle handle = bind.process->binding_;
+    if (handle.index >= kCapacity || handle.index != execution.binding.index ||
+        handle.generation != execution.binding.generation) {
         return false;
     }
 
     task** member = nullptr;
     bool last = true;
-    for (task*& slot : bind->members) {
+    for (task*& slot : bind.members) {
         if (slot == &execution) {
             member = &slot;
         } else if (slot != nullptr) {
@@ -270,11 +263,11 @@ bool TaskTable::retire_binding(task& execution) noexcept {
         return false;
     }
     if (last) {
-        if (bind->process->exit_info().reason == TASK_EXIT_NONE ||
-            !bind->files_empty() || !bind->address_space->empty()) {
+        if (bind.process->exit_info().reason == TASK_EXIT_NONE ||
+            !bind.files_empty() || !bind.address_space->empty()) {
             return false;
         }
-        release_binding(execution.binding, *bind);
+        release_binding(handle, bind);
     } else {
         *member = nullptr;
     }

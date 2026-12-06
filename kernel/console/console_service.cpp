@@ -71,6 +71,10 @@ bool enable_irq_input() noexcept {
     return true;
 }
 
+bool irq_input_enabled() noexcept {
+    return g_irq_input_enabled;
+}
+
 extern "C" bool console_enqueue_irq_byte(unsigned char byte) {
     return g_irq_input_enabled && g_console_device.enqueue_input(byte);
 }

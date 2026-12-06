@@ -13,9 +13,7 @@
 
 #include "task/builtin_program.h"
 #include "task/private/syscall_context.hpp"
-#include "task/private/user_task_wait.hpp"
 #include "task/sched.h"
-#include "task/task_exit_result.h"
 #include "task/timer.h"
 
 namespace {
@@ -56,56 +54,6 @@ long syscall_get_time(uintptr_t destination_address) {
     }
 
     return 0;
-}
-
-long syscall_waitpid(long requested_id, uintptr_t result_address) {
-    if (requested_id < -1 || requested_id > __INT_MAX__) {
-        return -1;
-    }
-
-    TaskExitInfo info{};
-    int match_id = -1;
-    const TaskPeekResult peek = task_peek_exit(static_cast<int>(requested_id), &info, &match_id);
-    if (peek == TASK_PEEK_RUNNING) {
-        return SYSCALL_ERR_WOULD_BLOCK;
-    }
-    if (peek != TASK_PEEK_FOUND) {
-        return -1;
-    }
-
-    TaskExitResult result{};
-    if (!tinyos::user_task::encode_exit_result(info, result)) {
-        return -1;
-    }
-
-    const Sv39PageTable* root = sched_current_user_root();
-    if (root == nullptr || user_copy_to(root, result_address, &result, sizeof(result)) != SV39_OK) {
-        return -1;
-    }
-
-    if (task_reap(match_id) != 0) {
-        uart_puts("[reap] commit failed\n");
-        for (;;) {
-            asm volatile("wfi");
-        }
-    }
-
-    return match_id;
-}
-
-long syscall_reap(long requested_id, uintptr_t result_address) {
-    if (requested_id < 0) {
-        return -1;
-    }
-
-    const long result = syscall_waitpid(requested_id, result_address);
-    if (result >= 0) {
-        return 1;
-    }
-    if (result == SYSCALL_ERR_WOULD_BLOCK) {
-        return 0;
-    }
-    return -1;
 }
 
 trap_frame* return_result(trap_frame* frame, long result) {
@@ -151,7 +99,15 @@ trap_frame* handle_get_time(trap_frame* frame) {
 }
 
 trap_frame* handle_reap(trap_frame* frame) {
-    return return_result(frame, syscall_reap(static_cast<long>(frame->a0), frame->a1));
+    const long pid = static_cast<long>(frame->a0);
+    if (pid < 0) {
+        return return_result(frame, -1);
+    }
+    const long result = sched_waitpid(frame, pid, frame->a1);
+    if (result >= 0) {
+        return return_result(frame, 1);
+    }
+    return return_result(frame, result == SYSCALL_ERR_WOULD_BLOCK ? 0 : -1);
 }
 
 template <bool ExplicitProgram>
@@ -192,8 +148,18 @@ trap_frame* handle_file(trap_frame* frame, Args... args) {
 }
 
 trap_frame* handle_read_fd(trap_frame* frame) {
-    return handle_file<tinyos::fs::syscall_read>(
-        frame, static_cast<long>(frame->a0), frame->a1, frame->a2);
+    const auto [files, root] = tinyos::current_file_syscall_resources(frame);
+    if (files == nullptr) {
+        return return_result(frame, -1);
+    }
+
+    bool wait_for_console = false;
+    const long result = tinyos::fs::syscall_read(
+        *files, root, static_cast<long>(frame->a0), frame->a1, frame->a2, &wait_for_console);
+    if (result == SYSCALL_ERR_WOULD_BLOCK && wait_for_console) {
+        return sched_block_console_read(frame);
+    }
+    return return_result(frame, result);
 }
 
 template <bool ExplicitFlags>
@@ -232,7 +198,7 @@ trap_frame* handle_exec(trap_frame* frame) {
 }
 
 trap_frame* handle_waitpid(trap_frame* frame) {
-    return return_result(frame, syscall_waitpid(static_cast<long>(frame->a0), frame->a1));
+    return return_result(frame, sched_waitpid(frame, static_cast<long>(frame->a0), frame->a1));
 }
 
 trap_frame* handle_waittid(trap_frame* frame) {

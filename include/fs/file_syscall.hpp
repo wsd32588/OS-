@@ -13,9 +13,10 @@ long syscall_open_file(
     FileDescriptorTable& files, const Sv39PageTable* root, uintptr_t path_address,
     uint64_t path_length, uint64_t flags = 0) noexcept;
 
+// On WOULD_BLOCK, a supplied output tells the caller whether the console IRQ can wake a read.
 long syscall_read(
     FileDescriptorTable& files, const Sv39PageTable* root, long requested_fd,
-    uintptr_t destination_address, uint64_t length) noexcept;
+    uintptr_t destination_address, uint64_t length, bool* wait_for_console = nullptr) noexcept;
 
 long syscall_close(
     FileDescriptorTable& files, long requested_fd) noexcept;

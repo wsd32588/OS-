@@ -39,12 +39,13 @@ public:
     void finish(const TestTask& target, long status) {
         require_equal(table_.find_slot(target.id), target.slot,
                       "finish targets the current public identity");
-        const auto* bind = table_.binding(target.execution->binding);
+        auto* bind = table_.binding(target.execution->binding);
         require(bind != nullptr && bind->files_empty() && bind->address_space->empty(),
                 "metadata factory owns no files or physical user resources");
         target.process->record_exit({TASK_EXIT_REQUESTED, status, 0});
         target.execution->state = TASK_DEAD;
-        require(table_.retire_binding(*target.execution), "retire the exited process binding");
+        require(table_.retire_binding(*target.execution, *bind),
+                "retire the exited process binding");
     }
 
     void reap(const TestTask& target) {

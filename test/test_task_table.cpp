@@ -167,7 +167,7 @@ void test_binding_membership_and_generation() {
             "the main thread occupies local slot zero");
 
     task* worker = nullptr;
-    require(table.allocate(TASK_KIND_USER, &worker, main.process) >= 0 && worker != nullptr,
+    require(table.allocate(TASK_KIND_USER, &worker, bind) >= 0 && worker != nullptr,
             "allocate a secondary thread in the same process");
     require(table.binding(worker->binding) == bind && bind->members[1] == worker,
             "the secondary thread shares the binding and uses a later slot");
@@ -175,25 +175,25 @@ void test_binding_membership_and_generation() {
     main.execution->state = TASK_DEAD;
     require_equal(table.recycle_dead_slot(main.slot), tinyos::TaskTable::RecycleResult::WrongState,
                   "a dead execution slot still needs to detach from its binding");
-    require(table.retire_binding(*main.execution), "remove the main thread's membership");
+    require(table.retire_binding(*main.execution, *bind), "remove the main thread's membership");
     require_equal(table.recycle_dead_slot(main.slot), tinyos::TaskTable::RecycleResult::Ok,
                   "recycle the main execution slot while the worker lives");
     require(table.binding(handle) == bind && bind->members[0] == nullptr && bind->members[1] == worker,
             "the worker keeps the binding alive and slot zero remains reserved");
 
     task* later = nullptr;
-    require(table.allocate(TASK_KIND_USER, &later, main.process) >= 0 && later != nullptr,
+    require(table.allocate(TASK_KIND_USER, &later, bind) >= 0 && later != nullptr,
             "allocate another secondary thread after the main thread exits");
     require(bind->members[0] == nullptr && bind->members[2] == later,
             "secondary allocation skips the reserved main slot");
 
     later->state = TASK_DEAD;
-    require(table.retire_binding(*later), "remove the later thread's membership");
+    require(table.retire_binding(*later, *bind), "remove the later thread's membership");
     require_equal(table.recycle_dead_slot(table.slot_of(later)), tinyos::TaskTable::RecycleResult::Ok,
                   "recycle the later execution slot");
     main.process->record_exit({TASK_EXIT_REQUESTED, 12, 0});
     worker->state = TASK_DEAD;
-    require(table.retire_binding(*worker) && table.binding(handle) == nullptr,
+    require(table.retire_binding(*worker, *bind) && table.binding(handle) == nullptr,
             "the last execution item invalidates the binding");
     require_equal(table.recycle_dead_slot(table.slot_of(worker)), tinyos::TaskTable::RecycleResult::Ok,
                   "recycle the last execution slot separately");

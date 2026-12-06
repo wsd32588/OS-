@@ -80,12 +80,15 @@
 | [BATCH62](BATCH62_KERNEL_MEMORY.md) | 2026-12-06 | 内核字节操作与堆块重分配，固定 P0 通过 |
 | [BATCH63](BATCH63_BASE_LIBRARIES.md) | 2026-12-06 | 内核 klib 与用户态 glib，固定 P0 通过 |
 | [BATCH64](BATCH64_UART_RX_IRQ.md) | 2026-12-06 | 用户控制台的 UART 接收中断，固定 P0 通过 |
+| [BATCH65](BATCH65_BLOCKING_CONSOLE_READ.md) | 2026-12-06 | 控制台读阻塞与 UART 中断唤醒，固定 P0 通过 |
 
 最近完整归档 **BATCH60**。BATCH58 为第七章终点，章后四个迁移阶段已验收。 [工程迁移记录](POST_CH7_MIGRATION.md#进程记录与执行体边界2026-12-05)
 
 ## 当前批次与近期归档
 
-[BATCH64 让串口收到字符时通知内核](BATCH64_UART_RX_IRQ.md) 待实现。验收用户第一次 `read` 之前，串口字节已通过 PLIC 外部中断进入现有控制台队列。
+[BATCH65 让 UART 中断唤醒等待读取的任务](BATCH65_BLOCKING_CONSOLE_READ.md) 固定 P0 通过。用户控制台空读进入阻塞，UART 中断入队并唤醒读者重试原 `ecall`。
+
+[BATCH64 让串口收到字符时通知内核](BATCH64_UART_RX_IRQ.md) 固定 P0 通过。串口字节在第一次用户读取前已通过 PLIC 外部中断进入控制台队列。
 
 [BATCH63 内核 klib 和用户态 glib](BATCH63_BASE_LIBRARIES.md) 固定 P0 通过。内核和用户 ELF 分别链接两个库，三个用户程序已复用输出与格式化。
 

@@ -55,11 +55,12 @@ int discard_fork_candidate(UserAddressSpace& candidate) {
 
 int create_thread(
     TaskTable& table,
-    Process& process,
+    Bind& bind,
     uintptr_t entry,
     uintptr_t stack_top,
     uintptr_t argument
 ) {
+    Process& process = *bind.process;
     const int slot = process.find_empty_thread();
     if (slot < 0) {
         return -1;
@@ -85,7 +86,7 @@ int create_thread(
     }
 
     task* thread = nullptr;
-    const int thread_id = table.allocate(TASK_KIND_USER, &thread, &process);
+    const int thread_id = table.allocate(TASK_KIND_USER, &thread, &bind);
     if (thread_id < 0) {
         if (process.release_thread_stack(stack_base) != SV39_OK) {
             PANIC_KERNEL("thread stack rollback failed");
@@ -166,7 +167,7 @@ int create(
     return task_id;
 }
 
-int fork(TaskTable& table, task& parent, const trap_frame& frame) {
+int fork(TaskTable& table, Bind& bind, const trap_frame& frame) {
     const VirtAddr pc(frame.sepc);
     const VirtAddr sp(frame.sp);
 
@@ -177,7 +178,6 @@ int fork(TaskTable& table, task& parent, const trap_frame& frame) {
 
     uint64_t physical_address{};
     uint64_t flags{};
-    Bind& bind = *table.binding(parent.binding);
     Process& process = *bind.process;
     const Sv39PageTable* root = bind.root();
 

@@ -65,7 +65,7 @@ void gather(const Sv39PageTable* root) {
 extern "C" void* __real_pmm_alloc_page();
 extern "C" int __real_pmm_free_page(void*);
 extern "C" int __real_user_address_space_release(UserAddressSpace*);
-extern "C" int __real_task_reap(int);
+extern "C" long __real_sched_waitpid(trap_frame*, long, uintptr_t);
 extern "C" int __real_process_spawn_builtin(uint64_t, uintptr_t);
 extern "C" int __real_sched_fork_current(trap_frame*);
 extern "C" int __real_sched_exec_current(trap_frame*, uint64_t, uintptr_t);
@@ -121,13 +121,19 @@ extern "C" int __wrap_user_address_space_release(UserAddressSpace* space) {
     pass(names[stage]);
     return result;
 }
-extern "C" int __wrap_task_reap(int id) {
-    check(reaps < 3 && id == (reaps == 0 ? 2 : reaps == 1 ? 4 : 5), "three exact child IDs reaped");
+extern "C" long __wrap_sched_waitpid(trap_frame* frame, long pid, uintptr_t destination) {
     const auto a = allocations, f = frees, available = pmm_available_pages();
-    const int result = __real_task_reap(id);
+    const long result = __real_sched_waitpid(frame, pid, destination);
+    check(allocations == a && frees == f && pmm_available_pages() == available,
+          "waitpid does not change physical-page ownership");
+    if (result < 0) {
+        return result;
+    }
+
+    check(reaps < 3 && result == (reaps == 0 ? 2 : reaps == 1 ? 4 : 5),
+          "three exact child IDs reaped");
     const task* recycled = regression_task(2);
-    check(result == 0 && allocations == a && frees == f && pmm_available_pages() == available &&
-          recycled->state == TASK_UNUSED && recycled->task_id == -1 &&
+    check(recycled->state == TASK_UNUSED && recycled->task_id == -1 &&
           recycled->binding.index == tinyos::BindHandle::kInvalidIndex,
           "reap resets slot without physical-page changes");
     ++reaps;

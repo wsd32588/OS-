@@ -28,6 +28,7 @@ struct task {
     uintptr_t user_stack_base{};
     tinyos::BindHandle binding{};
     bool waiting_for_mutex{};
+    bool waiting_for_console_input{};
 
     constexpr task()  = default;
 

@@ -2,6 +2,12 @@
 
 最后更新：2026-12-06
 
+## 当前内核检查点（B65）
+
+第一版内核基线包含进程与线程、虚拟内存、文件与管道、局部 Bind 和进程生命周期，设备侧已跑通 UART 中断入队、阻塞读唤醒与重试。默认构建、4 项宿主测试、27 项进程检查、两套 QEMU 回滚及 500 轮槽位压力已通过，B65 串口专项在 `-O0` 与 `-O3` 均通过。 [B65 验收](docs_from_riscv/tinyos/BATCH65_BLOCKING_CONSOLE_READ.md#验收结果2026-12-06)
+
+基线环境为单 hart RISC-V QEMU。两进程轮流 `yield` 的单程切换中位数为 `-O0` 9.474 µs、`-O3` 6.799 µs。原始日志、夹具和镜像存放在本地 `.cache/`。从此检查点继续时，先保留已验收的设备与任务行为，后续架构实验范围见第一版路线。 [第一版范围](docs_from_riscv/TINYOS_EVOLUTION.md#第一版的完成范围)
+
 ## 项目推进安排（2026-11-25）
 
 2026-12-04 作者强调模块化服务于人的控制极限与系统的可控复杂度。按一次真实修改需要同时理解、同步和验证的关联状态来审视边界，也计入 AI 重建上下文的成本。 [迁移判断依据](docs_from_riscv/tinyos/POST_CH7_MIGRATION.md#怎样判断边界有效)
@@ -61,6 +67,20 @@ B64 接线完成，固定 P0 通过。用户控制台启用 UART RX 中断后由
 B64 后的对象边界重构已收口。`task` 持有带代数的 `BindHandle`，`Bind` 关联进程身份、地址空间、FD 表和本地执行成员，槽 0 留给主执行项。旧 `task.proc`、`bind_to(Bind*)` 与 PID 查执行槽路径已移除。等待结果、mutex 处理和本地唤醒移至 `user_task_wait.cpp`。最后执行项退出时先收资源和通知，再撤销 Bind；换栈后的下一次 trap 回收执行槽，`waitpid` 收独立进程记录。4 项 CTest、27 项进程回归、两个回滚探针、500 轮压力、B55–B57 专项及 B58/B64 QEMU 复验通过。EventPool 隔离对照显示同步 `read` 多一次事件槽查找和一次间接调用，生产路径保留直接调用。线程迁入新进程另定继承与等待语义。 [重构与验证](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md#4-b64-后的重构顺序)
 
 句柄路径已收窄。`ResourceSlots::get()` 的可变与只读重载共用校验逻辑，先检查下标，再取一次槽检查占用和代数；`exec` 和退出用已解析的 `Bind` 查询本地成员。单核 QEMU、`-O0`、每轮 30 万次零字节 `read` 的七轮交错中位数从 1.740 µs 降到 1.665 µs。4 项宿主测试、27 项进程回归及 B55–B57 与主执行项提前退出专项通过。 [基准数据](.cache/bind-lookup-final-4m81hvyy/results.json)
+
+试行单核调度器缓存当前任务的 `Bind*`。选中用户任务时用带代数的句柄解析一次，同步调用借用该指针并取当前页表，退出解绑前清空。对照 `71d097b`，单核 QEMU 的 `-O0` 七轮交错中位数为零字节 read 1.718 → 1.509 µs，单字节管道往返 13.664 → 13.150 µs，read 后立即 yield 11.524 → 11.164 µs，单独 yield 7.935 → 7.804 µs。4 项宿主测试、27 项进程回归、两套回滚探针、500 轮槽位压力及 B55–B57 与主线程先退出专项均通过。 [基准原始数据](.cache/bind-current-n9qqn18g/results.json)
+
+同一缓存补跑隔离 `-O3` 基准，沿用单核 QEMU、七轮交错和 `71d097b` 对照。零字节 read、单字节管道往返、无竞争 mutex 加解锁的耗时中位数分别下降 15.4%、13.2%、7.5%。read 后立即 yield 的中位数差 0.3%，七对中四对更快。默认目标构建仍为 `-O0`。 [优化编译基准](.cache/bind-o3-v7rolt83/results.json)
+
+计时对照补测在 WSL2 x86-64 的单核 QEMU TCG 上运行。同一 `-O3` 测试交替运行零字节控制台 write 与有效 FD 的零字节 read，各段 20 万次。七轮的逐轮 read − write 耗时差中位数为原版 473 ns、缓存版 321 ns。固定 `-icount shift=0` 用虚拟指令时钟观察到相对空写约 201 → 159 条 guest 指令。这两项分别衡量当前模拟环境下的额外耗时和 guest 指令工作量，未测量物理 RISC-V 上的时延。 [计时对照](.cache/bind-ecall-control-ken07whj/results.json)
+
+调度选回当前任务时，`sched_reschedule()` 恢复其 RUNNING 状态并直接返回原 trap frame，沿用已解析的 Bind 和活动页表。单核 QEMU `-O3` 七轮中位数中，单任务 yield 从 6.226 µs 降至 0.983 µs，仅复用 Bind 而仍激活页表的对照为 6.179 µs。read 后 yield 从 8.536 µs 降至 1.969 µs，两进程轮流 yield 从 14.659 µs 到 14.740 µs。隔离探针确认 1024 次选回当前任务均未激活页表，1024 次跨进程切换均恰好激活一次。默认构建、4 项宿主测试、两套回滚探针、500 轮槽位压力、B55–B57 专项与主线程先退出专项通过；27 项进程回归在 `-O0`、`-O3` 均通过。 [基准](.cache/sched-same-task-15hp_kh7/results.json) · [页表探针](.cache/sched-same-task-15hp_kh7/root-observer-observe.log)
+
+`fork`、`create_thread` 和退出复用已校验的当前 Bind。最后解绑仍校验成员归属并按句柄代数释放槽。`waitpid` 和旧 REAP 复用一次调用者校验与子进程表扫描，成功写回后直接清除该子进程记录。隔离 QEMU 验证较早子进程仍活跃时选择后退出记录、坏地址写回后重试、非父进程拒绝以及旧 REAP 返回值。单核 `-O3` 的三轮 `-icount` 对照每轮 2000 次成功收集，扣除计时控制后约 1396 → 1153 条 guest 指令。默认构建、4 项宿主测试、两套回滚探针、500 轮压力、B55–B57 和主线程先退出专项通过，`-O0` 和 `-O3` 进程回归均通过。 [等待探针](.cache/lifecycle-borrow-2bj3o3vt/icount-1-current.log) · [指令计数](.cache/lifecycle-borrow-2bj3o3vt/results.json)
+
+保存了当前切换基线。以 `71d097b` 加当前工作区内核改动构建隔离夹具，WSL2 上使用单核 QEMU TCG 10.2.1。每类场景的主任务执行 6 万次主动 yield，两任务场景合计 12 万次单程切换。七轮 QEMU 耗时中位数按单任务、两进程、同进程双线程顺序，`-O0` 为 1.563、9.474、8.478 µs，`-O3` 为 0.897、6.799、5.899 µs。三轮 `-icount` 结果一致，`-O3` 约为 332、385、385 条 guest 指令。探针确认单任务不激活页表，两类切换均执行 12 万次激活，只有跨进程切换改变 satp。基线保留源文件快照、增量补丁、镜像和校验和。 [结果](.cache/context-switch-baseline-rNnwFv/baseline/results.json) · [复跑脚本](.cache/context-switch-baseline-rNnwFv/run.py)
+
+B65 控制台阻塞读取与 UART 唤醒固定 P0 通过。空读登记到执行项，调度器保存原 `ecall` 现场。UART 入队并完成 PLIC 应答后唤醒控制台读者，恢复时重新读 FD。隔离 QEMU 验证 idle tick 无法唤醒该读者、坏地址重试读回原字节、两位读者竞争一个字节时另一位重新阻塞。普通 shell、kdbg、默认构建、4 项宿主测试、27 项进程检查、两套 QEMU 回滚和 500 轮压力通过。 [B65 文档](docs_from_riscv/tinyos/BATCH65_BLOCKING_CONSOLE_READ.md) · [专项日志](.cache/b65-console-wait-fCZOyv/probe.log)
 
 B64 后先验证同步 `read` 的接口边界。`fs::syscall_read()` 现在只借用 FD 表和页表，`handle_read_fd()` 从当前进程取这两项资源，直接调用新接口。4 项 CTest、27 项进程回归和 QEMU 用户 shell 重定向通过。再根据多条入口的实际共性决定是否迁移 `BindHandle`。 [同步 read 的改动与回归](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md#1-收窄同步-read-的依赖)
 

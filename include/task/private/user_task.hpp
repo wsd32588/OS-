@@ -12,12 +12,12 @@ namespace tinyos { class TaskTable; }
 namespace tinyos { class Process; struct Bind; }
 namespace tinyos::user_task {
 // Maps a new stack page below stack_top. The caller keeps scheduling disabled.
-int create_thread(TaskTable& table, Process& process,
+int create_thread(TaskTable& table, Bind& bind,
                   uintptr_t entry, uintptr_t stack_top, uintptr_t argument);
 int create(TaskTable& table, const Sv39PageTable* kernel_root,
            uintptr_t entry, uintptr_t stack_top, UserAddressSpace& source,
            uintptr_t argument, int parent_id);
-int fork(TaskTable& table, task& parent, const trap_frame& frame);
+int fork(TaskTable& table, Bind& bind, const trap_frame& frame);
 int exec(task& current, Process& process, trap_frame& frame,
          const Sv39PageTable* kernel_root,uint64_t program_id,  uintptr_t argument);
 void finish(TaskTable& table, task& current, Bind& bind, const trap_frame& frame,

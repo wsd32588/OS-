@@ -3,11 +3,14 @@
 #include "mm/user_address_space/user_access.h"
 #include "process/bind.hpp"
 #include "process/process.hpp"
+#include "runtime/panic.h"
 #include "task/private/task.hpp"
+#include "task/private/task_table.hpp"
 #include "task/syscall.h"
 #include "task/task_exit_result.h"
 
 namespace tinyos::user_task {
+namespace {
 bool encode_exit_result(const TaskExitInfo& info, TaskExitResult& result) noexcept {
     switch (info.reason) {
     case TASK_EXIT_REQUESTED:
@@ -27,6 +30,37 @@ bool encode_exit_result(const TaskExitInfo& info, TaskExitResult& result) noexce
     default:
         return false;
     }
+}
+}
+
+long collect_child_exit(
+    TaskTable& table, const Process& parent, long pid, uintptr_t result_address
+) noexcept {
+    if (pid < -1 || pid > __INT_MAX__) {
+        return -1;
+    }
+
+    Process* child = nullptr;
+    const auto peek = table.peek_child_exit(parent.pid(), static_cast<int>(pid), child);
+    if (peek == TASK_PEEK_RUNNING) {
+        return SYSCALL_ERR_WOULD_BLOCK;
+    }
+    if (peek != TASK_PEEK_FOUND) {
+        return -1;
+    }
+
+    TaskExitResult result{};
+    if (!encode_exit_result(child->exit_info(), result) ||
+        user_copy_to(parent.root(), result_address, &result, sizeof(result)) != SV39_OK) {
+        return -1;
+    }
+
+    // Writeback can fail. Keep the child's exit record until the result is delivered.
+    const int matched_pid = child->pid();
+    if (child->reset() != 0) {
+        PANIC_KERNEL("exited child still owns resources");
+    }
+    return matched_pid;
 }
 
 long collect_thread_exit(

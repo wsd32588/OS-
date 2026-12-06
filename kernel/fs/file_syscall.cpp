@@ -46,7 +46,8 @@ long syscall_read(
     const Sv39PageTable* root,
     long requested_fd,
     uintptr_t destination_address,
-    uint64_t length
+    uint64_t length,
+    bool* wait_for_console
 ) noexcept {
     if (!file_service_ready() ||
         root == nullptr ||
@@ -78,7 +79,13 @@ long syscall_read(
     const long count = file->read_current(
         std::span<unsigned char>(buffer, static_cast<size_t>(length)));
 
-    if (count == 0 || count == SYSCALL_ERR_WOULD_BLOCK) {
+    if (count == SYSCALL_ERR_WOULD_BLOCK) {
+        if (wait_for_console != nullptr) {
+            *wait_for_console = is_console && console::irq_input_enabled();
+        }
+        return count;
+    }
+    if (count == 0) {
         return count;
     }
     if (count < 0 || static_cast<uint64_t>(count) > length) {

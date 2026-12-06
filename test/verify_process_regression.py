@@ -147,7 +147,7 @@ def main():
         workspace = prepare_workspace(output)
         report["workspace"] = str(workspace)
         wrappers = " ".join("--wrap=" + name for name in (
-            "pmm_alloc_page", "pmm_free_page", "user_address_space_release", "task_reap",
+            "pmm_alloc_page", "pmm_free_page", "user_address_space_release", "sched_waitpid",
             "process_spawn_builtin", "sched_fork_current", "sched_exec_current", "syscall_handle"))
         build_command = ["make", "-j4", "KERNEL_TRACE=1", "CONSOLE_MODE=kdbg",
                          "USER_SHELL_OBJS=",

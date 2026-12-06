@@ -53,7 +53,8 @@ void test_files_block_reset_and_preserve_metadata() {
     require(bind.files.get(-1) == nullptr && view.binding(handle)->files.get(8) == nullptr,
             "binding lookup preserves descriptor bounds");
     require_equal(opened->commit_read(7), 0, "give the open object a nonzero position");
-    require(!table.retire_binding(*item.execution), "retirement refuses owned file references");
+    require(!table.retire_binding(*item.execution, bind),
+            "retirement refuses owned file references");
     require_equal(process.reset(), -1, "Process reset refuses an attached binding");
     require(process.parent_id() == 77 && process.exit_info().reason == TASK_EXIT_FAULT &&
             process.exit_info().fault_scause == 13 && bind.files.get(fd) == opened &&
@@ -64,7 +65,7 @@ void test_files_block_reset_and_preserve_metadata() {
             "closing files leaves the binding attached until retirement");
     require(process.parent_id() == 77 && process.exit_info().reason == TASK_EXIT_FAULT,
             "closing files does not consume the Process exit record");
-    require(table.retire_binding(*item.execution) && table.binding(handle) == nullptr,
+    require(table.retire_binding(*item.execution, bind) && table.binding(handle) == nullptr,
             "retirement invalidates the old binding handle");
     require(process.resources_empty(), "retired Process holds only exit metadata");
     require_equal(process.reset(), 0, "reset succeeds after binding retirement");
@@ -208,10 +209,12 @@ void test_releasing_address_space_preserves_files() {
             "address-space release preserves file references and positions");
     require_equal(pmm_available_pages(), available + 1, "the owned private root was actually freed");
     require_equal(host_call_counts().free, frees + 1, "exactly the private root was returned");
-    require(!table.retire_binding(*item.execution) && process.reset() == -1 && process.parent_id() == 88 &&
-            process.exit_info().status == 23, "files still block reset after the address space is gone");
+    require(!table.retire_binding(*item.execution, bind) && process.reset() == -1 &&
+            process.parent_id() == 88 && process.exit_info().status == 23,
+            "files still block reset after the address space is gone");
     bind.close_files();
-    require(table.retire_binding(*item.execution), "retire the binding after explicit file closure");
+    require(table.retire_binding(*item.execution, bind),
+            "retire the binding after explicit file closure");
     require_equal(process.reset(), 0, "reset succeeds after binding retirement");
     fixture.release_template();
 }

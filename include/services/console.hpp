@@ -22,5 +22,6 @@ long read_console_current(std::span<unsigned char> destination) noexcept;
 int commit_console_read(std::size_t count) noexcept;
 long write_console(std::span<const unsigned char> source) noexcept;
 bool enable_irq_input() noexcept;
+bool irq_input_enabled() noexcept;
 }
 #endif

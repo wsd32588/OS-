@@ -29,6 +29,8 @@ static const Sv39PageTable* g_kernel_root;
 static int g_user_reaper_id = tinyos::kNoParentId;
 
 static int current_task;
+// 单核调度器借用当前任务的 Bind。调度时校验句柄，解绑前清空。
+static tinyos::Bind* g_current_bind;
 static struct task idle_task;
 
 static task* current_user_task_metadata(tinyos::Bind** binding_out = nullptr);
@@ -72,14 +74,12 @@ void task_exit(void)
     }
 }
 
-// 调用前，关联的 Process 已完成安全重置。
-
-
-static void change_page(const struct task* task) {
+static void activate_context(int slot, const task& execution) {
     const Sv39PageTable* root = g_kernel_root;
+    tinyos::Bind* bind = nullptr;
 
-    if (task->kind == TASK_KIND_USER) {
-        const auto* bind = g_task_table.binding(task->binding);
+    if (execution.kind == TASK_KIND_USER) {
+        bind = g_task_table.binding(execution.binding);
         if (bind == nullptr) {
             sched_fatal("user task has no Bind");
         }
@@ -93,6 +93,8 @@ static void change_page(const struct task* task) {
     if (sv39_activate(root) != SV39_OK) {
         sched_fatal("activate page table failed");
     }
+    current_task = slot;
+    g_current_bind = bind;
 }
 
 static void wake_sleeping_tasks(void) {
@@ -126,6 +128,7 @@ int sched_init(const Sv39PageTable* kernel_root) {
     g_kernel_root = kernel_root;
     g_user_reaper_id = -1;
     current_task = IDLE_TASK_ID;
+    g_current_bind = nullptr;
     g_pending_recycle_slot = -1;
 
     idle_task.clear_metadata();
@@ -296,10 +299,14 @@ static struct trap_frame* sched_reschedule(
     int next = find_next_runnable();
 
     if (next >= 0) {
-        current_task = next;
-        g_task_table.at(next)->state = TASK_RUNNING;
-        change_page(g_task_table.at(next));
-        return g_task_table.at(next)->context.frame;
+        task& execution = *g_task_table.at(next);
+        execution.state = TASK_RUNNING;
+        // 选回原任务时，当前页表和已解析的 Bind 仍属于这次 trap 的任务。
+        if (next == current_task) {
+            return frame;
+        }
+        activate_context(next, execution);
+        return execution.context.frame;
     }
 
     /*
@@ -310,9 +317,7 @@ static struct trap_frame* sched_reschedule(
     *restore registers
     *sret
     */
-    change_page(&idle_task);
-
-    current_task = IDLE_TASK_ID;
+    activate_context(IDLE_TASK_ID, idle_task);
     return idle_task.context.frame;
 }
 
@@ -329,7 +334,7 @@ static task* current_user_task_metadata(tinyos::Bind** binding_out) {
         return nullptr;
     }
 
-    auto* bind = g_task_table.binding(current->binding);
+    auto* bind = g_current_bind;
     if (bind == nullptr || bind->root() == nullptr) {
         return nullptr;
     }
@@ -339,53 +344,6 @@ static task* current_user_task_metadata(tinyos::Bind** binding_out) {
     return current;
 }
 
-static const tinyos::Process* current_process_for_collection() {
-    tinyos::Bind* bind = nullptr;
-    if (!supervisor_interrupts_disabled() || current_user_task_metadata(&bind) == nullptr) {
-        return nullptr;
-    }
-    return bind->process;
-}
-
-TaskPeekResult task_peek_exit(
-    int requested_id,
-    TaskExitInfo* result_out,
-    int* matched_id_out
-) {
-    if (requested_id < -1 ||
-        result_out == nullptr || matched_id_out == nullptr) {
-        return TASK_PEEK_INVALID;
-    }
-
-    const auto* parent = current_process_for_collection();
-    if (parent == nullptr) {
-        return TASK_PEEK_INVALID;
-    }
-
-    return g_task_table.peek_child_exit(
-        parent->pid(), requested_id, *result_out, *matched_id_out);
-}
-
-
-int task_reap(int pid) {
-    if (pid < 0) {
-        return -1;
-    }
-
-    const auto* parent = current_process_for_collection();
-    if (parent == nullptr) {
-        return -1;
-    }
-
-    tinyos::Process* process = g_task_table.find_exited_child(parent->pid(), pid);
-    if (process == nullptr) {
-        return -1;
-    }
-    if (process->reset() != 0) {
-        sched_fatal("exited process still owns resources");
-    }
-    return 0;
-}
 struct trap_frame* sched_on_timer(
     struct trap_frame* frame
 ) {
@@ -431,13 +389,12 @@ tinyos::FileSyscallResources tinyos::current_file_syscall_resources(trap_frame* 
 }
 
 int sched_fork_current(trap_frame* frame) {
-    task* parent = current_user_task_for_syscall(frame);
-    if (parent == nullptr) {
+    tinyos::Bind* bind = nullptr;
+    if (current_user_task_for_syscall(frame, &bind) == nullptr) {
         return -1;
     }
 
-    return tinyos::user_task::fork(
-        g_task_table, *parent, *frame);
+    return tinyos::user_task::fork(g_task_table, *bind, *frame);
 }
 
 template <auto Exec, typename... Args>
@@ -514,7 +471,15 @@ long sched_create_thread(
     if (current_user_task_for_syscall(frame, &bind) == nullptr) {
         return -1;
     }
-    return tinyos::user_task::create_thread(g_task_table, *bind->process, entry, stack_top, argument);
+    return tinyos::user_task::create_thread(g_task_table, *bind, entry, stack_top, argument);
+}
+
+long sched_waitpid(trap_frame* frame, long pid, uintptr_t result_address) {
+    tinyos::Bind* bind = nullptr;
+    if (current_user_task_for_syscall(frame, &bind) == nullptr) {
+        return -1;
+    }
+    return tinyos::user_task::collect_child_exit(g_task_table, *bind->process, pid, result_address);
 }
 
 long sched_waittid(trap_frame* frame, long tid, uintptr_t result_address) {
@@ -530,6 +495,33 @@ static trap_frame* block_and_retry_syscall(task& current, trap_frame* frame) {
     current.state = TASK_BLOCKED;
     frame->sepc -= 4;
     return sched_reschedule(frame);
+}
+
+trap_frame* sched_block_console_read(trap_frame* frame) {
+    task* current = current_user_task_for_syscall(frame);
+    if (current == nullptr) {
+        if (frame != nullptr) {
+            frame->a0 = static_cast<unsigned long>(-1);
+        }
+        return frame;
+    }
+
+    // External interrupts stay disabled from the empty read through registration.
+    current->waiting_for_console_input = true;
+    return block_and_retry_syscall(*current, frame);
+}
+
+trap_frame* sched_on_console_input(trap_frame* frame) {
+    bool woke_reader = false;
+    for (int i = 0; i < g_task_table.high_water(); ++i) {
+        task& reader = *g_task_table.at(i);
+        if (reader.state == TASK_BLOCKED && reader.waiting_for_console_input) {
+            reader.waiting_for_console_input = false;
+            reader.state = TASK_READY;
+            woke_reader = true;
+        }
+    }
+    return woke_reader ? sched_reschedule(frame) : frame;
 }
 
 trap_frame* sched_waittid_blocking(
@@ -568,7 +560,8 @@ static struct trap_frame* finish_user_task(
         g_user_reaper_id, reason, status);
 
     tinyos::user_task::notify_thread_exit(*bind, exiting->task_id);
-    if (!g_task_table.retire_binding(*exiting)) {
+    g_current_bind = nullptr;
+    if (!g_task_table.retire_binding(*exiting, *bind)) {
         PANIC_KERNEL("cannot detach exiting task from Bind");
     }
 
@@ -674,11 +667,10 @@ int scheduler_start(void) {
         return -1;
     }
 
-    current_task = first;
-    g_task_table.at(first)->state = TASK_RUNNING;
-
-    change_page(g_task_table.at(current_task));
-    task_enter(g_task_table.at(first)->context.frame);
+    task& execution = *g_task_table.at(first);
+    execution.state = TASK_RUNNING;
+    activate_context(first, execution);
+    task_enter(execution.context.frame);
 
     /*
     *task_enter最后返回执行sret

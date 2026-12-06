@@ -33,17 +33,17 @@ class TaskTable {
 
     bool has_children(int parent_pid) const noexcept;
     void reparent_children(int parent_pid, int new_parent_pid) noexcept;
+    // The result borrows the child until scheduling resumes. Only FOUND writes child_out.
     TaskPeekResult peek_child_exit(
-        int parent_pid, int requested_pid, TaskExitInfo& result, int& matched_pid
-    ) const noexcept;
-    Process* find_exited_child(int parent_pid, int child_pid) noexcept;
+        int parent_pid, int requested_pid, Process*& child_out
+    ) noexcept;
 
     int high_water() const noexcept;
     int find_slot(int task_id) const noexcept;
     int slot_of(const task* target) const noexcept;
-    // A supplied process must be a live user process in this table.
-    [[nodiscard]] int allocate(task_kind kind, task** task_out, Process* existing_process = nullptr);
-    [[nodiscard]] bool retire_binding(task& execution) noexcept;
+    // Supplied Bind objects are short-lived borrows already resolved from this table.
+    [[nodiscard]] int allocate(task_kind kind, task** task_out, Bind* existing_bind = nullptr);
+    [[nodiscard]] bool retire_binding(task& execution, Bind& bind) noexcept;
     [[nodiscard]] RecycleResult recycle_dead_slot(int slot_index);
 
     private:

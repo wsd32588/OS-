@@ -3,16 +3,17 @@
 #include <stdint.h>
 
 struct task;
-struct TaskExitInfo;
-struct TaskExitResult;
 enum ThreadState : int;
 
 namespace tinyos {
 struct Bind;
 class Process;
+class TaskTable;
 
 namespace user_task {
-bool encode_exit_result(const TaskExitInfo& info, TaskExitResult& result) noexcept;
+// The caller has validated the parent and keeps scheduling disabled through writeback.
+long collect_child_exit(TaskTable& table, const Process& parent, long pid,
+                        uintptr_t result_address) noexcept;
 long collect_thread_exit(const task& caller, Process& process, long tid,
                          uintptr_t result_address) noexcept;
 int update_mutex(const Bind& bind, int tid, ThreadState state) noexcept;
