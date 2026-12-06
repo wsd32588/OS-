@@ -23,6 +23,11 @@ public:
     static constexpr size_t kCapacity = 8;
 
     BuiltinFileSystem() = default;
+
+    // Copy the borrowed descriptors immediately. Invalid input leaves the
+    // filesystem uninitialized; initialized() reports that result.
+    explicit BuiltinFileSystem(std::span<const BuiltinFile> files) noexcept;
+
     BuiltinFileSystem(const BuiltinFileSystem&) =delete;
     BuiltinFileSystem& operator=(const BuiltinFileSystem&) = delete;
     BuiltinFileSystem(BuiltinFileSystem&&) = delete;

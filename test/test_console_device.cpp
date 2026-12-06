@@ -64,6 +64,12 @@ void test_unconfigured_and_atomic_configuration() {
             "unconfigured reads do not touch destination bytes");
 
     IoCapture capture{};
+    ConsoleDevice direct{capture.io()};
+    require(direct.ready(), "a complete provider can be installed by direct construction");
+    ConsoleIo incomplete{&capture, IoCapture::read, nullptr};
+    ConsoleDevice rejected{incomplete};
+    require(!rejected.ready(), "direct construction rejects an incomplete provider");
+
     require_equal(device.configure({}), -1, "configuration requires both callback pointers");
     require_equal(device.configure({&capture, nullptr, IoCapture::write}), -1,
                   "a missing receive callback is rejected");

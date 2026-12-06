@@ -27,6 +27,9 @@ class TaskTable {
     const task* at(int slot_index) const noexcept;
     Process* process_at(int slot_index) noexcept;
     const Process* process_at(int slot_index) const noexcept;
+    const Process* find_process(int pid) const noexcept;
+    Bind* binding(BindHandle handle) noexcept;
+    const Bind* binding(BindHandle handle) const noexcept;
 
     bool has_children(int parent_pid) const noexcept;
     void reparent_children(int parent_pid, int new_parent_pid) noexcept;
@@ -37,17 +40,17 @@ class TaskTable {
 
     int high_water() const noexcept;
     int find_slot(int task_id) const noexcept;
-    int find_slot_by_pid(int pid) const noexcept;
     int slot_of(const task* target) const noexcept;
     // A supplied process must be a live user process in this table.
     [[nodiscard]] int allocate(task_kind kind, task** task_out, Process* existing_process = nullptr);
+    [[nodiscard]] bool retire_binding(task& execution) noexcept;
     [[nodiscard]] RecycleResult recycle_dead_slot(int slot_index);
-    bool has_other_live_task(const task& current) const noexcept;
 
     private:
+    void release_binding(BindHandle handle, Bind& bind) noexcept;
     FixedSlots<task, kCapacity> tasks_{};
     FixedSlots<Process, kCapacity> process_{};
-    FixedSlots<Bind, kCapacity> binds_{};
+    ResourceSlots<Bind, BindTag, kCapacity> binds_{};
     int high_water_{};
     uint64_t next_task_id_{};
 };

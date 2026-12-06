@@ -2,6 +2,7 @@
 #define TINYOS_PROCESS_HPP
 
 #include "mm/user_address_space/user_address_space.h"
+#include "process/bind_handle.hpp"
 #include "task/task_exit_info.h"
 #include "lib/fixed_slots.hpp"
 
@@ -17,7 +18,7 @@ struct ThreadExitRecord {
 
 
 namespace tinyos {
-struct Bind;
+class TaskTable;
 inline constexpr int kNoParentId = -1;
 inline constexpr int kMaxThread = 4;
 
@@ -58,21 +59,19 @@ public:
     TaskExitInfo* thread_exit_info(const int tid) noexcept;
     void reset_mutex() noexcept;
 
-    [[nodiscard]] bool bind_to(Bind* bind) noexcept;
-    Bind* binding() noexcept;
-    const Bind* binding() const noexcept;
     [[nodiscard]] int find_empty_thread() const noexcept;
     [[nodiscard]] bool set_tid(int index, int tid) noexcept;
-    [[nodiscard]] int owner_mutex_tid() const noexcept;
     ThreadExitRecord* thread_exit_record(int tid) noexcept;
 
     int mutex(int tid, ThreadState state) noexcept;
 private:
+    friend class TaskTable;
+
     UserAddressSpace user_space_{};
     FixedSlots<ThreadExitRecord, kMaxThread> thread_exit_{};
     int mutex_owner_tid{kMutexUnlocked};
     TaskExitInfo exit_info_{};
-    Bind* bind_{};
+    BindHandle binding_{};
     int parent_id_{kNoParentId};
     int pid_{-1};
 };

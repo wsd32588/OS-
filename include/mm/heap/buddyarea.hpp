@@ -24,6 +24,11 @@ namespace tinyos::mm {
 class BuddyArena {
 public:
     BuddyArena() noexcept = default;
+
+    // Attach a borrowed page while constructing. attached() reports whether
+    // the alignment and size checks accepted the region.
+    explicit BuddyArena(void* base, std::size_t bytes) noexcept;
+
     BuddyArena(const BuddyArena&) = delete;
     BuddyArena& operator=(const BuddyArena&) = delete;
 

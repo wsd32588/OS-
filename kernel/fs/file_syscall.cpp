@@ -4,23 +4,21 @@
 
 #include "services/console.hpp"
 #include "fs/builtin_fs.hpp"
+#include "fs/file_descriptor_table.hpp"
 #include "fs/file_service.hpp"
 #include "fs/open_file.hpp"
 #include "mm/user_address_space/user_access.h"
-#include "process/bind.hpp"
-#include "process/process.hpp"
 #include "runtime/panic.h"
 #include "task/syscall.h"
 
 namespace tinyos::fs {
 long syscall_open_file(
-    Process& process,
+    FileDescriptorTable& files,
+    const Sv39PageTable* root,
     uintptr_t path_address,
     uint64_t path_length,
     uint64_t flags
 ) noexcept {
-    const Sv39PageTable* root = process.root();
-
     if (root == nullptr ||
         !file_service_ready() ||
         path_length == 0 ||
@@ -38,19 +36,18 @@ long syscall_open_file(
         return -1;
     }
 
-    return process.binding()->open_file(
+    return open_file(files,
         std::span<const char>(
             path_buffer, static_cast<size_t>(path_length)), flags);
 }
 
 long syscall_read(
-    Process& process,
+    FileDescriptorTable& files,
+    const Sv39PageTable* root,
     long requested_fd,
     uintptr_t destination_address,
     uint64_t length
 ) noexcept {
-    const Sv39PageTable* root = process.root();
-
     if (!file_service_ready() ||
         root == nullptr ||
         length > SYSCALL_READ_FILE_MAX) {
@@ -58,7 +55,7 @@ long syscall_read(
     }
 
     // 调度入口保证这次同步调用期间 FD 表和用户页表有效，借用只持续到本次返回。
-    OpenFile* const file = process.binding()->find_open_file(requested_fd);
+    OpenFile* const file = files.get(requested_fd);
     if (file == nullptr ||
         !file->can_read()) {
         return -1;
@@ -102,31 +99,27 @@ long syscall_read(
 }
 
 long syscall_close(
-    Process& process,
+    FileDescriptorTable& files,
     long requested_fd
 ) noexcept {
-    if (!file_service_ready() ||
-        requested_fd < 0 ||
+    if (requested_fd < 0 ||
         requested_fd >= static_cast<long>(FileDescriptorTable::kCapacity)) {
         return -1;
     }
 
-    return process.binding()->close_file(static_cast<int>(requested_fd));
+    return close_file(files, static_cast<int>(requested_fd));
 }
 
 long syscall_write_fd(
-    Process& process, long requested_fd,
+    FileDescriptorTable& files, const Sv39PageTable* root, long requested_fd,
     uintptr_t source_address, uint64_t length
 ) noexcept {
-    const Sv39PageTable* root = process.root();
     if (!file_service_ready() ||
         root == nullptr ||
-        requested_fd < 0 ||
-        length > SYSCALL_WRITE_MAX ||
-        requested_fd >= static_cast<long>(FileDescriptorTable::kCapacity)) {
+        length > SYSCALL_WRITE_MAX) {
         return -1;
     }
-    OpenFile* file = process.binding()->find_open_file(static_cast<int>(requested_fd));
+    OpenFile* file = files.get(requested_fd);
     if (file == nullptr || !file->can_write()) {
         return -1;
     }
@@ -149,35 +142,33 @@ long syscall_write_fd(
 }
 
 long syscall_dup2(
-    Process &process,
+    FileDescriptorTable& files,
     long source_fd, long target_fd
 ) noexcept {
     const long capacity = static_cast<long>(FileDescriptorTable::kCapacity);
-    if (!file_service_ready() ||
-        source_fd < 0 || source_fd >= capacity ||
+    if (source_fd < 0 || source_fd >= capacity ||
         target_fd < 0 || target_fd >= capacity) {
         return -1;
     }
 
-    return process.binding()->duplicate_file(
-    static_cast<int>(source_fd), static_cast<int>(target_fd));
+    return duplicate_file(files, static_cast<int>(source_fd), static_cast<int>(target_fd));
 }
 
-long syscall_pipe(Process& process, uintptr_t fd_address) noexcept {
-    const auto* root = process.root();
-    auto* bind = process.binding();
-    if (root == nullptr || bind == nullptr || fd_address == 0) {
+long syscall_pipe(
+    FileDescriptorTable& files, const Sv39PageTable* root, uintptr_t fd_address
+) noexcept {
+    if (root == nullptr || fd_address == 0) {
         return -1;
     }
 
     int fds[2]{};
-    if (bind->open_pipe(fds) != 0) {
+    if (open_pipe(files, fds) != 0) {
         return -1;
     }
 
     if (user_copy_to(root, fd_address, fds, sizeof(fds)) != SV39_OK) {
-        const int read_closed = bind->close_file(fds[0]);
-        const int write_closed = bind->close_file(fds[1]);
+        const int read_closed = close_file(files, fds[0]);
+        const int write_closed = close_file(files, fds[1]);
         if (read_closed != 0 || write_closed != 0) {
             PANIC_KERNEL("pipe: rolling back descriptors failed");
         }
@@ -188,11 +179,10 @@ long syscall_pipe(Process& process, uintptr_t fd_address) noexcept {
 }
 
 long syscall_read_disk_dir(
-    Process& process,
+    const Sv39PageTable* root,
     uint64_t index,
     uintptr_t destination_address
 ) noexcept {
-    const Sv39PageTable* root = process.root();
     if (root == nullptr || destination_address == 0) {
         return -1;
     }

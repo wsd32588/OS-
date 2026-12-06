@@ -231,6 +231,7 @@ bool write_exec_arguments(
  */
 int exec_impl(
     task& current,
+    Process& process,
     trap_frame& frame,
     const Sv39PageTable* kernel_root,
     const ExecSource& source,
@@ -316,21 +317,21 @@ int exec_impl(
         exec_commit_fail("exec: activate kernel root failed\n");
     }
 
-    result = current.proc->release_address_space();
+    result = process.release_address_space();
     if (result != SV39_OK) {
         exec_commit_fail("exec: release old space failed\n");
     }
 
-    current.proc->adopt(candidate);
+    process.adopt(candidate);
     frame = fresh_frame;
     current.user_stack_base = 0;
 
-    result = sv39_activate(current.proc->root());
+    result = sv39_activate(process.root());
     if (result != SV39_OK) {
         exec_commit_fail("exec: activate new root failed\n");
     }
 
-    current.proc->reset_mutex();
+    process.reset_mutex();
     return 0;
 }
 } // namespace
@@ -338,17 +339,19 @@ int exec_impl(
 /* 旧接口：只传一个不透明整数参数，没有 argv。 */
 int exec(
     task& current,
+    Process& process,
     trap_frame& frame,
     const Sv39PageTable* kernel_root,
     uint64_t program_id,
     uintptr_t argument
 ) {
-    return exec_impl(current, frame, kernel_root, {.builtin_id = program_id}, argument, nullptr);
+    return exec_impl(current, process, frame, kernel_root, {.builtin_id = program_id}, argument, nullptr);
 }
 
 /* 按路径 exec，不带 argv。 */
 int exec_path(
     task& current,
+    Process& process,
     trap_frame& frame,
     const Sv39PageTable* kernel_root,
     uintptr_t path_address,
@@ -356,16 +359,17 @@ int exec_path(
     uintptr_t argument
 ) {
     ExecSource source{};
-    if (!resolve_exec_source(current.proc->root(), path_address, path_length, source)) {
+    if (!resolve_exec_source(process.root(), path_address, path_length, source)) {
         return -1;
     }
 
-    return exec_impl(current, frame, kernel_root, source, argument, nullptr);
+    return exec_impl(current, process, frame, kernel_root, source, argument, nullptr);
 }
 
 /* 按路径 exec，并把用户 argv 复制到新栈。 */
 int exec_path_args(
     task& current,
+    Process& process,
     trap_frame& frame,
     const Sv39PageTable* kernel_root,
     uintptr_t path_address,
@@ -373,7 +377,7 @@ int exec_path_args(
     uintptr_t argv_address,
     uint64_t argc
 ) {
-    const Sv39PageTable* old_root = current.proc->root();
+    const Sv39PageTable* old_root = process.root();
     PreparedArguments arguments{};
     if (!copy_exec_arguments(old_root, argv_address, argc, arguments)) {
         return -1;
@@ -384,6 +388,6 @@ int exec_path_args(
         return -1;
     }
 
-    return exec_impl(current, frame, kernel_root, source, 0, &arguments);
+    return exec_impl(current, process, frame, kernel_root, source, 0, &arguments);
 }
 } // namespace tinyos::user_task

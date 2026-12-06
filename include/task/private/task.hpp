@@ -1,7 +1,7 @@
 #pragma once
 
 #include "arch/riscv/task_context.h"
-#include "process/process.hpp"
+#include "process/bind_handle.hpp"
 
 enum task_state {
     TASK_UNUSED,
@@ -26,7 +26,7 @@ struct task {
     enum task_kind kind;
     unsigned long sleep_ticks;
     uintptr_t user_stack_base{};
-    tinyos::Process* proc;
+    tinyos::BindHandle binding{};
     bool waiting_for_mutex{};
 
     constexpr task()  = default;

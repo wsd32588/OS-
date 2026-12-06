@@ -27,21 +27,24 @@ public:
         task* execution = nullptr;
         const int id = table_.allocate(TASK_KIND_USER, &execution);
         require(id >= 0 && execution != nullptr, "allocate a test task record");
-        require(execution->kind == TASK_KIND_USER && execution->proc != nullptr,
+        auto* bind = table_.binding(execution->binding);
+        require(execution->kind == TASK_KIND_USER && bind != nullptr && bind->process != nullptr,
                 "allocate binds a user task to its process");
 
-        execution->proc->set_parent_id(parent_id);
+        bind->process->set_parent_id(parent_id);
         execution->context.frame->a0 = argument;
-        return {id, table_.slot_of(execution), execution, execution->proc};
+        return {id, table_.slot_of(execution), execution, bind->process};
     }
 
     void finish(const TestTask& target, long status) {
         require_equal(table_.find_slot(target.id), target.slot,
                       "finish targets the current public identity");
-        require(target.process->resources_empty(),
-                "metadata factory owns no physical user resources");
+        const auto* bind = table_.binding(target.execution->binding);
+        require(bind != nullptr && bind->files_empty() && bind->address_space->empty(),
+                "metadata factory owns no files or physical user resources");
         target.process->record_exit({TASK_EXIT_REQUESTED, status, 0});
         target.execution->state = TASK_DEAD;
+        require(table_.retire_binding(*target.execution), "retire the exited process binding");
     }
 
     void reap(const TestTask& target) {

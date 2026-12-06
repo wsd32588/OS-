@@ -1,12 +1,14 @@
 #include "services/console.hpp"
 
 #include "console/console_device.hpp"
+#include "console/console_irq.h"
 
 namespace tinyos::console {
     
 namespace {
 constinit ConsoleDevice g_console_device{}; 
 constinit ConsoleInputMode g_input_mode{ConsoleInputMode::KernelDebugger};
+constinit bool g_irq_input_enabled{false};
 }
 bool console_user_io_enabled() noexcept {
     return g_console_device.ready() &&
@@ -36,6 +38,9 @@ bool console_ready() noexcept {
 }
 
 long poll_console_input() noexcept {
+    if (g_irq_input_enabled) {
+        return 0;
+    }
     return g_console_device.poll_input();
 }
 
@@ -55,5 +60,18 @@ long write_console(
     std::span<const unsigned char> source
 ) noexcept {
     return g_console_device.write(source);
+}
+
+bool enable_irq_input() noexcept {
+    if (!console_user_io_enabled()) {
+        return false;
+    }
+
+    g_irq_input_enabled = true;
+    return true;
+}
+
+extern "C" bool console_enqueue_irq_byte(unsigned char byte) {
+    return g_irq_input_enabled && g_console_device.enqueue_input(byte);
 }
 }

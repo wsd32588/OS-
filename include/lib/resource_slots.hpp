@@ -113,10 +113,10 @@ public:
         return Status::Ok;
     }
     [[nodiscard]] T* get(Id id) noexcept {
-        return valid(id) ? &slots_[id.index].value : nullptr;
+        return resolve(slots_, id);
     }
     [[nodiscard]] const T* get(Id id) const noexcept {
-        return valid(id) ? &slots_[id.index].value : nullptr;
+        return resolve(slots_, id);
     }
 private:
     struct Slot {
@@ -124,12 +124,12 @@ private:
         std::uint32_t generation{};
         bool occupied{};
     };
-    bool valid(Id id) const noexcept {
+    static auto resolve(auto& slots, Id id) noexcept -> decltype(&slots[0].value) {
         if (id.index >= Capacity) {
-            return false;
+            return nullptr;
         }
-        const Slot& slot = slots_[id.index];
-        return slot.occupied && slot.generation == id.generation;
+        auto& slot = slots[id.index];
+        return slot.occupied && slot.generation == id.generation ? &slot.value : nullptr;
     }
     std::array<Slot, Capacity> slots_{};
 };

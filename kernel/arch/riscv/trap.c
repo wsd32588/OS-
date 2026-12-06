@@ -1,4 +1,6 @@
 #include "arch/riscv/trap.h"
+#include "arch/riscv/plic.h"
+#include "console/console_irq.h"
 #include "drivers/uart.h"
 #include "task/timer.h"
 #include "task/sched.h"
@@ -16,6 +18,8 @@ extern void trap_entry(void);
 #define EXCEPTION_STORE_PAGE_FAULT          15
 
 #define IRQ_S_TIMER 5
+#define IRQ_S_EXTERNAL 9
+#define SIE_SEIE (1UL << 9)
 
 void trap_init(void) {
     unsigned long addr = (unsigned long)trap_entry;
@@ -27,6 +31,31 @@ void trap_init(void) {
         : "r"(addr)
         : "memory"
     );
+}
+
+void trap_enable_external_irq(void) {
+    asm volatile("fence iorw, iorw" ::: "memory");
+    asm volatile("csrs sie, %0" : : "r"(SIE_SEIE) : "memory");
+}
+
+static void handle_external_irq(void) {
+    const uint32_t source = plic_claim();
+    if (source == 0) {
+        return;
+    }
+
+    if (source == PLIC_UART_IRQ) {
+        enum { kUartIrqReadLimit = 32 };
+        for (unsigned int i = 0; i < kUartIrqReadLimit; ++i) {
+            const int byte = uart_try_getchar();
+            if (byte < 0) {
+                break;
+            }
+            // Drain the device even when the input queue is full.
+            (void)console_enqueue_irq_byte((unsigned char)byte);
+        }
+    }
+    plic_complete(source);
 }
 
 static int is_user_fault(unsigned long code) {
@@ -61,6 +90,11 @@ struct trap_frame* trap_handler(struct trap_frame* frame) {
 #endif
 
         return sched_on_timer(frame);
+    }
+
+    if (is_interrupt && code == IRQ_S_EXTERNAL) {
+        handle_external_irq();
+        return frame;
     }
 
     if (!is_interrupt &&

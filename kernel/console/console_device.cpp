@@ -80,4 +80,10 @@ long ConsoleDevice::write(
     );
     return static_cast<long>(source.size());
 }
+
+bool ConsoleDevice::enqueue_input(
+    unsigned char byte
+) noexcept {
+    return ready() && input_.try_push(byte);
+}
 }

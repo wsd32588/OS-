@@ -21,6 +21,13 @@ constinit BuddyArena g_arena{};
 
 }
 
+BuddyArena::BuddyArena(void* base, std::size_t bytes) noexcept {
+    // attach_region performs the actual alignment/capacity validation. The
+    // constructor intentionally has no separate failure flag: attached()
+    // reports whether the borrowed region was accepted.
+    (void)attach_region(base, bytes);
+}
+
 bool BuddyArena::attach_region(void* base, std::size_t bytes) noexcept {
     // 只接受一张页首对齐的页。这里不写页内容；PMM 已保证返回页清零，
     // 但 arena 仍然把清零责任留给 attach 的调用方。
@@ -215,12 +222,17 @@ bool initialize_heap() noexcept {
     if (page == nullptr) {
         return false;
     }
-    if (g_arena.attach_region(page, PAGE_SIZE)) {
+
+    // The page is already available, so construct the arena directly instead
+    // of creating an empty arena and attaching it in a second step.
+    ::new (static_cast<void*>(&g_arena)) BuddyArena(page, PAGE_SIZE);
+    if (g_arena.attached()) {
         return true;
     }
 
-    // attach 失败时 Arena 没有接管页，必须归还给 PMM；归还失败说明
-    // PMM 记录与调用方状态不一致，继续启动只会掩盖资源错误。
+    // The arena rejected the page and does not own it; return it to the PMM.
+    // A failed return means PMM bookkeeping and the caller disagree, so do not
+    // continue boot with an inconsistent allocator.
     if (pmm_free_page(page) != 0) {
         PANIC_KERNEL("could not return rejected kernel heap page");
     }

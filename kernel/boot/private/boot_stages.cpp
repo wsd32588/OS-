@@ -1,5 +1,8 @@
 #include "boot_private.h"
 
+#include <new>
+
+#include "arch/riscv/plic.h"
 #include "arch/riscv/trap.h"
 #include "arch/riscv/vm_arch.h"
 #include "drivers/uart.h"
@@ -7,6 +10,7 @@
 #include "fs/file_service.hpp"
 #include "mm/physical/pmm.h"
 #include "arch/riscv/vm.h"
+#include "services/console.hpp"
 #include "services/files.hpp"
 #include "task/sched.h"
 #include "task/timer.h"
@@ -178,7 +182,6 @@ Sv39PageTable* boot_init_kernel_vm(const void* device_tree) {
     // 分页后，CPU 通过恒等映射读写 UART 设备寄存器。
     const uintptr_t uart_page =
         UINT64_C(0x10000000);
-
     mapping_result = map_identity_range(
         kernel_root,
         uart_page,
@@ -188,6 +191,22 @@ Sv39PageTable* boot_init_kernel_vm(const void* device_tree) {
     if (mapping_result != SV39_OK) {
         boot_fail("UART identity mapping failed.\n");
     }
+
+#if TINYOS_CONSOLE_USER_IO
+    constexpr uintptr_t plic_pages[] = {
+        0x0c000000UL, // UART source priority
+        0x0c002000UL, // S-mode enable bits
+        0x0c201000UL, // S-mode threshold and claim/complete
+    };
+    for (const uintptr_t page : plic_pages) {
+        mapping_result = map_identity_range(
+            kernel_root, page, page + SV39_PAGE_SIZE, writable_flags);
+        if (mapping_result != SV39_OK ||
+            !identity_mapping_is_present(kernel_root, page, writable_flags)) {
+            boot_fail("PLIC identity mapping failed.\n");
+        }
+    }
+#endif
 
     if (!identity_mapping_is_present(
         kernel_root,
@@ -353,7 +372,13 @@ void boot_start_user(
         }
     };
 
-    if (g_builtin_fs.init(files) != 0) {
+    // The global must remain address-stable for the file service, but all
+    // constructor inputs are ready here. Reuse its storage with placement new
+    // instead of default-constructing a second empty filesystem and calling init().
+    ::new (static_cast<void*>(&g_builtin_fs))
+        tinyos::fs::BuiltinFileSystem(
+            std::span<const tinyos::fs::BuiltinFile>{files});
+    if (!g_builtin_fs.initialized()) {
         boot_fail("Builtin filesystem initialization failed.\n");
     }
 
@@ -432,6 +457,14 @@ void boot_mount_disk(void) {
 
 void boot_start_scheduler(void) {
     timer_init();
+#if TINYOS_CONSOLE_USER_IO
+    if (!tinyos::console::enable_irq_input()) {
+        boot_fail("Console IRQ input initialization failed.\n");
+    }
+    plic_enable_uart();
+    uart_enable_rx_interrupt();
+    trap_enable_external_irq();
+#endif
     uart_puts("Starting preemptive scheduler...\n");
     if (scheduler_start() < 0) {
         boot_fail("Scheduler failed to start.\n");

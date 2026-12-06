@@ -1,6 +1,6 @@
 # TinyOS 对象模型与迁移路线
 
-2026-11-29。本文记录下一版设计和渐进迁移方案。共享对话后半段确定的方向是局部 `Bind`、进程与执行实体分离、显式管理资源寿命，以及需要延迟执行时再引入事件通路。对话早期提出的全局 `BindFlash` 索引已从目标模型中移除。 [设计讨论](https://chatgpt.com/share/6b0b9afe-750c-83ea-80c5-764937059f08)
+本文记录下一版设计和渐进迁移方案。2026-12-06 作者明确 `Bind` 配对的进程内任务表、槽 0 的归属，以及 `EventPool` 的操作入口职责。第 2 节记录目标，第 3 节对照现有实现。 [早期设计讨论](https://chatgpt.com/share/6b0b9afe-750c-83ea-80c5-764937059f08)
 
 ## 设计目标
 
@@ -24,20 +24,35 @@ U 态 worker 发出 read(0, buf, n)
   → 用该进程的页表交付字节，成功后提交读位置
 ```
 
-这条同步路径就是第一个迁移样本。第 0 项已经体现了局部绑定的基本形状。它把当前进程的一个 FD 接到既有打开对象。迁移时先明确这次访问借用了什么、检查哪里做、借用何时结束，再决定局部关系需要多少字段。 [现有文件调用入口](../../kernel/task/sched.cpp#L590) · [现有读实现](../../kernel/fs/file_syscall.cpp#L67)
+这条同步路径就是第一个迁移样本。FD 表的第 0 项把当前进程的标准输入接到既有打开对象。迁移时先明确这次访问借用了什么、检查哪里做、借用何时结束，再决定局部关系需要多少字段。 [现有文件调用入口](../../kernel/task/syscall_dispatch.cpp#L184) · [现有读实现](../../kernel/fs/file_syscall.cpp#L46)
 
 ## 2. 各对象负责什么
 
 | 对象 | 职责 |
 | --- | --- |
-| `Process` | 管理进程身份、父子关系和地址空间。每个进程拥有独立的 `Bind`，可以包含多条线程。 |
-| `Thread` 与 `ThreadPool<N>` | 线程保存独立的可恢复现场、栈和调度状态，使用所属进程的 `Bind`。线程池按固定容量提供稳定槽位，可先用 `ThreadPool<1>` 验证单线程情形。回调可作为首次运行的入口，线程被抢占后通过已保存的现场恢复。 |
-| `Bind` | 保存一个进程的共享资源关系，第一项是 FD 表。线程管理模块为 `Bind` 提供独立的稳定槽位，进程管理代码在创建和退出时建立和回收该关联。具体资源由所属模块管理。 |
-| `EventPool` 与事件分派表 | 事件池保存待处理请求或通知，分派表按事件类型选择内核处理入口。等出现需要延迟交付或跨执行上下文的请求，再为该场景引入事件队列。 |
+| `Process` | 管理进程身份、父子关系和生命周期。创建时准备自己的 `Bind` 和资源关联，退出时收回 `Bind`。 |
+| 进程内任务表 | 槽 0 专用于进程的主执行项，后续槽登记额外的真实线程。同进程的所有执行项通过同一个 `BindHandle` 访问共享资源。执行现场和内核栈需要稳定地址。 |
+| `Bind` | 将一个 `Process` 与它的任务表配对，关联 FD 表、地址空间等资源容器。业务调用经 `BindHandle` 取得需要的资源，资源内部状态由所属模块维护。 |
+| `EventPool` | 保存内核已选定的操作入口及其所需的资源上下文。可按需要更新回调，供热路径直接调用。需要延迟交付或跨执行上下文时，可以将请求排队。 |
+| 调度器 | 跨进程选择可运行的执行项，管理阻塞、唤醒和切换。进程内任务表记录成员关系，调度器通过可运行执行项的索引选取下一个执行项。 |
 
-同步操作沿用现有调用路径。U 态提交 FD、操作和参数，S 态入口校验调用来源、权限及用户内存，再调用内核中允许的操作。内核专用函数只通过内部接口使用。事件执行也要满足同一授权规则。 [U 态 ecall 入口](../../kernel/arch/riscv/trap.c#L65) · [当前任务检查](../../kernel/task/sched.cpp#L412) · [读权限与用户复制](../../kernel/fs/file_syscall.cpp#L73)
+```text
+主执行项（槽 0） ──┐
+额外线程（槽 1） ──┼──► BindHandle ──► Bind ──┬─► 进程身份
+额外线程（槽 2） ──┘                          ├─► FD 表
+                                             ├─► 地址空间
+                                             └─► 受约束的操作入口
+
+每个线程 ──► 自己的 ResourceSlot
+```
+
+访问方向沿用冻结文档 §2.2。执行项直接持有通向同一 `Bind` 的引用，目标接口把它表达为 `BindHandle`。`Bind` 将这些执行项的本地任务表与同一进程的身份和共享资源关联起来。进程生命周期负责建立和撤销这组关联。
+
+普通访问可以从 `BindHandle` 取得资源后直接调用所属模块。可复用的热路径可由 `EventPool` 预先保存已选定的入口和上下文，运行时调用该回调，省去重复的资源导航和入口选择。U 态提交 FD、操作和参数，S 态入口校验调用来源、权限及用户内存。缓存的入口及上下文必须随相关资源变更更新或失效，异步请求继续遵守原授权和资源寿命。 [U 态 ecall 入口](../../kernel/arch/riscv/trap.c#L65) · [当前任务检查](../../kernel/task/sched.cpp#L422) · [读权限与用户复制](../../kernel/fs/file_syscall.cpp#L46)
 
 ### 进程驱动 Bind 的生命周期
+
+`Process` 和 `Bind` 同时建立，进程退出时撤销 `Bind`。如果主执行项先结束而进程继续存活，槽 0 继续保留给主执行项，其他线程继续使用同一个 `Bind`。
 
 `spawn` 和 `fork` 在发布新进程前准备该进程自己的 `Bind`，初始化失败时回收这次创建暂存的资源。同一进程新建线程时，把该线程挂到已有的 `Bind`。存放 `Bind` 的槽位独立于具体线程，创建它的那条线程退出后，同进程的其他线程仍能使用这份表。`exec` 在同一个进程里替换程序映像，保留该进程的 `Bind`。 [现有 spawn](../../kernel/process/spawn.cpp#L7) · [现有 fork](../../kernel/task/user_task_create.cpp#L149) · [现有 exec](../../kernel/task/user_task_exec.cpp#L313)
 
@@ -56,11 +71,11 @@ U 态 worker 发出 read(0, buf, n)
 
 ### 将调用线程迁入新进程
 
-进程 A 有 A1、A2 两条线程。A2 发起这个操作后，内核创建进程 B 和 `Bind B`，再把 A2 移入 B，作为 B 的第一条线程继续运行。A1 留在 A，继续使用 `Bind A`。B 拿到自己的 FD 表，继承的表项仍引用原来的 `OpenFile`。作为对照，普通 `fork` 会为子进程新建一条线程，发起 `fork` 的线程留在父进程。
+进程 A 的 A1 在槽 0，A2 在槽 1。A2 发起迁移后，内核准备 `Process B`、`Bind B` 和 B 的任务表。提交时，A2 从 A 的槽 1 移到 B 的槽 0，改用 `Bind B`，从保存的执行现场继续运行。A1 留在 A，继续使用 `Bind A`。B 有自己的 FD 表，若采用现有的 FD 继承规则，继承的表项仍引用原来的 `OpenFile`。
 
 接口实现前可以先用现有 `fork` 作为准备阶段的参考。A2 从 U 态进入 S 态后，内核为 B 准备新的进程身份、地址空间和 `Bind`，并复制 FD 表中的引用。准备成功后，内核提交 A2 的归属变更，让它回到 U 态时使用 B 的页表并从原调用点之后继续运行。准备失败时回收候选资源，A2 仍在 A 中收到失败结果。首版可以评估沿用 `fork` 的地址空间复制方式。 [现有 fork 的资源准备](../../kernel/task/user_task_create.cpp#L149)
 
-这是待实现的设计。还需确定 A2 是旧进程最后一条线程时，旧进程如何结束并留下退出记录。若沿用多线程地址空间的整份复制，还需要定义其他线程持有的用户态锁如何处理。
+提交时解除旧表的成员关系，再发布新归属，调度器在迁移完成后恢复该执行项。待定事项包括迁移后的 TID、已有 `waittid` 等待者如何收尾、如何继承地址空间和 FD，以及 A2 是旧进程最后一条线程时如何结束旧进程。若整份复制多线程地址空间，还需定义其他线程持有的用户态锁如何处理。
 
 ### 所有权与借用
 
@@ -73,33 +88,76 @@ U 态 worker 发出 read(0, buf, n)
 
 `Process`、`Thread` 和 `Bind` 需要编译期容量和稳定槽位。分配时选一个空槽，回收时只释放这个槽。活线程的 `frame` 指向自己的内核栈，其他线程退出时它的栈地址必须保持有效。若将独立 `Bind` 槽的引用保存为句柄，可用槽号和代数标识一次分配。查找时校验槽号、占用状态和代数。同一个槽重新分配后，旧句柄就会查找失败。 [当前任务分配](../../kernel/task/task_table.cpp#L90) · [线程现场](../../include/arch/riscv/task_context.h#L8)
 
-若后续需要按进程枚举成员线程，可用 `StaticVec<ThreadId, MaxThreadsPerProcess>` 存线程 ID。删除列表项时可以移动其他 ID，ID 对应的线程仍留在各自的执行槽。一个 `Bind` 归一个进程。线程总数受线程池的编译期容量约束，单个进程另设上限时，在创建线程时检查。FD 数由现有 `FileDescriptorTable::kCapacity` 限制，打开实例的引用由文件系统继续管理。 [FD 表容量与继承](../../include/fs/file_descriptor_table.hpp#L12)
+槽号 0 是进程内的固定位置，PID 和 TID 各自标识进程和执行项。进程内任务表可以用定长槽保存执行项的句柄，使线程迁入另一张表时仍能保留原有的稳定现场。实际存储形式和容量由迁移验证决定。FD 数由现有 `FileDescriptorTable::kCapacity` 限制，打开实例的引用由文件系统继续管理。 [FD 表容量与继承](../../include/fs/file_descriptor_table.hpp#L12)
 
 当前 `TaskTable` 的 `task`、`Process` 和 `Bind` 槽共用 `FixedSlots<T, Capacity>`。`FixedSlots::at()` 提供带边界检查的访问，`find_if()` 支持按任务 ID、任务地址或空位条件查找。`TaskTable` 用 `TASK_UNUSED` 表示空槽，并负责初始化、资源检查和回收。 [定长槽容器](../../include/lib/fixed_slots.hpp#L6) · [任务表成员](../../include/task/private/task_table.hpp#L38)
 
-## 3. 当前代码在哪里耦合
+## 3. 迁移前的耦合
 
 | 需要迁移的关系 | 当前代码和观察 |
 | --- | --- |
 | 调度实体和进程 | `task` 保存栈、现场、调度状态、首次执行入口及 `Process*`。`TaskTable` 分别挑选任务槽和进程槽，任务槽可以先回收，`waitpid` 按 PID 查进程池并收集退出结果。 [task](../../include/task/private/task.hpp#L19) · [任务分配](../../kernel/task/task_table.cpp#L92) · [独立回收](#11-任务槽先于进程槽回收) |
 | 进程和文件资源 | `Process` 管理地址空间并引用本进程的 `Bind`。`Bind` 中的 8 槽 FD 表引用文件服务的 `OpenFilePool` 中的打开对象。进程和 `Bind` 当前按同一槽号分配，进程槽回收时解除关联。 [Process](../../include/process/process.hpp#L43) · [FD 表](../../include/fs/file_descriptor_table.hpp#L11) · [打开对象池](../../kernel/fs/file_service.cpp#L15) |
 | FD 和资源寿命 | `fork` 复制 FD 表并保留共享打开对象，`dup2` 也允许两个 FD 共享一个打开对象及其偏移。`exec` 换页表和当前现场，保留 FD。退出关闭属于该进程的 FD，最后一个引用释放时由池回收槽位。 [FD 继承与 dup2](../../kernel/fs/file_descriptor_table.cpp#L140) · [exec](../../kernel/task/user_task_exec.cpp#L313) · [退出](../../kernel/task/user_task_exit.cpp#L41) · [池释放](../../kernel/fs/open_file.cpp#L173) |
-| 调度与地址空间回收 | `RiscvTaskContext` 的 `frame` 指向自己的栈。当前一个用户任务退出后会释放整个进程的 FD 和地址空间。要支持同一进程的多个线程，得先定义哪个退出会关闭这些资源，以及 `exec` 怎么处理其他线程。 [上下文存储](../../include/arch/riscv/task_context.h#L8) · [当前退出顺序](../../kernel/task/user_task_exit.cpp#L41) |
+| 调度与地址空间回收 | `RiscvTaskContext` 的 `frame` 指向自己的栈。还有其他线程时，退出路径只释放本线程用户栈并登记结果；最后一个执行项退出时才关闭进程的 FD 和地址空间。当前 `exec` 拒绝同进程还有其他活线程的情形。 [上下文存储](../../include/arch/riscv/task_context.h#L8) · [退出实现](../../kernel/task/user/user_task_exit.cpp#L51) · [exec 入口](../../kernel/task/sched.cpp#L445) |
 
-## 4. 一次只切换一个调用路径
+## 4. B64 后的重构顺序
 
-B54 已通过普通文件和管道的 FD 访问验证。进程创建、等待和孤儿收养已改用保存于 `Process` 的 PID，任务槽和进程槽已独立分配。用户任务退出后先回收任务槽，进程记录保留到父进程收集。用户地址空间的寿命由 `Process` 管理，`Bind` 从已有调用场景的资源关系开始扩展。Shell 的单管道仍列在第七章功能路线中。 [进程身份验证](#9-进程操作使用-pid) · [独立分配](#10-任务槽与进程槽独立分配) · [独立回收](#11-任务槽先于进程槽回收)
+B64 先完成 UART 接收中断的固定 P0，随后进入下面的重构。阻塞式设备 I/O 排在本轮收口之后。每步单独验证，先报出这步退掉的旧路径和剩余项，再进入下一步。用可独立回退的 Git 检查点保留 B64 基线和各步结果。 [B64 验收](BATCH64_UART_RX_IRQ.md#5-固定-p0)
 
-当前访问链是 `task → Process → Bind`，地址空间也由 `Process` 直接管理。第一版基础架构的目标是让同进程的真实线程引用同一个局部 `Bind`，通过它关联进程身份和共享资源容器。沿一条实际调用路径验证完归属和回收时机，再调整指针与接口。 [第一版范围](../TINYOS_EVOLUTION.md#第一版的完成范围)
+### 1. 收窄同步 read 的依赖
 
-1. **首个切口是同步文件读。** 沿 `sched_file_syscall → syscall_read` 核对当前执行者、页表和本地 FD 槽。先验证一个调用范围内的访问关系能把权限检查和打开对象借用说清楚，复用现有 FD 表与打开对象池。这个阶段的行为参考是 `/bin/worker --stdin < /etc/about`。还应观察已有的 `dup2` 共享偏移，以及用户复制失败后重试还能读到原字节。若已有 FD 槽就足以表达关系，优先在这个入口明确它的借用约定。
-2. **拆开执行实体与进程寿命。** 先保留一进程一用户执行实体，把同槽匹配集中到进程创建和退出的边界，保留进程 ID 对外行为。用单线程情形验证各进程的 `Bind` 以及线程稳定的栈和现场。区分线程退出与进程资源回收，并明确 `wait`、`exec` 的行为后，再开放同进程的多个执行槽。将调用线程迁入新进程可作为后续独立步骤验证。
-3. **把管道两端作为下一条访问关系来验。** B53 的内存缓冲区仍可独立修正和验收，随后的接线可继续沿用一进程一个执行实体。接 FD 时，要验证父子和 `dup2` 都能共享端点，也要验证最后一个写端关闭后先读完剩余字节，再收到 EOF。
-4. **按实际异步请求引入事件。** 可从以后管道的可读通知着手。先用固定容量队列验证提交、满队列、取消和完成，再接调度唤醒。事件表决定处理入口，原资源仍执行自身的读写操作。
+2026-12-06 已完成第一个小改动。`handle_read_fd()` 通过现有调用者校验，从当前进程借用 FD 表和页表。`fs::syscall_read()` 直接接收这两项资源，调用 `FileDescriptorTable::get()` 解析 FD。借用持续到本次同步调用返回。原来经 `handle_process_file` 和 `Bind::find_open_file()` 的读路径已切掉。 [分发入口](../../kernel/task/syscall_dispatch.cpp#L191) · [同步读](../../kernel/fs/file_syscall.cpp#L47)
 
-每阶段复用已有验证。基本构建是 `make -j4`，宿主回归是 `make test`，QEMU 进程回归是 `make test-process`。实际调整任务分配或生命周期时，再跑 `make test-stress TASK_STRESS_ROUNDS=500`。上面 `/etc/about` 的命令、所在终端和输出已有记录。后续用户态负载可先用已经能生成的 `matvec.elf`，`math.elf` 用于将来更完整的 MathLab 实验。 [验证入口](../../Makefile#L267) · [当前管道验收](BATCH53_PIPE_BUFFER.md) · [数学程序镜像构建](../../Makefile#L186)
+4 项 CTest 和 27 项进程回归通过。宿主用例核对了 `dup2` 共享偏移、坏地址写回失败后重读原字节。用户模式 QEMU 执行 `/bin/worker --stdin < /etc/about`，在 `exec` 后用继承的 FD 从新地址空间读取并输出 `TinyOS builtin fs`。 [宿主文件用例](../../test/test_process_files.cpp#L215) · [串口记录](../../.cache/sync-read-boundary-o4v10nrm/serial.log) · [进程回归](../../.cache/process-regression/20261206-180612-3/results.json)
 
-本次在当前工作区执行 `make qemu CONSOLE_MODE=user`，出现 `tinyos>` 后输入 `/bin/worker --stdin < /etc/about`，实测打印 `TinyOS builtin fs` 并回到提示符。串口记录位于 `.cache/object-model-baseline.l34qtq9z/serial.bin`，供迁移时比对。
+后续若要将多个文件入口合到同一资源访问路径，可复用 `ResourceId<BindTag>` 和 `ResourceSlots<Bind, BindTag, N>`。新进程的主执行项与后续线程取得同一个 `BindHandle`，由当前执行项直接解析。`Bind` 可关联现有的 `UserAddressSpace` 对象，让每次借用都取得 `exec` 提交后的当前 `root`。 [句柄容器](../../include/lib/resource_slots.hpp#L69) · [任务分配](../../kernel/task/task_table.cpp#L152) · [exec 提交](../../kernel/task/user/user_task_exec.cpp#L314)
+
+### 2. 迁完文件入口，建立进程内任务表
+
+2026-12-06 已迁完文件入口。调度侧校验调用线程，再从现有进程与绑定借出 FD 表和当前页表。`close`、`dup2` 只接收 FD 表，磁盘目录读取只接收页表，其余文件入口接收两项。移除了 `handle_process_file()`、`current_user_process_for_syscall()`、文件 syscall 对 `Process` 的依赖和 `Bind` 的五类文件操作转发。 [资源借用](../../kernel/task/sched.cpp#L431) · [文件接口](../../include/fs/file_syscall.hpp)
+
+4 项 CTest、27 项进程回归通过。挂盘 QEMU 验证 shell 管道、输入重定向和 `ls /disk`。隔离探针连续五次用只读地址接收 `pipe` 结果，随后仍取得 FD 3 和 4，并成功传输一字节、关闭写端、读到 EOF。 [挂盘串口](../../.cache/file-syscall-resources-rfvsiq41/shell.log) · [管道回滚探针](../../.cache/file-syscall-resources-rfvsiq41/pipe-rollback.log) · [进程回归](../../.cache/process-regression/20261206-181608-3/results.json)
+
+2026-12-06 接入 `BindHandle` 和本地成员表。`task` 通过带代数的句柄查询绑定，绑定保存进程身份、FD 表、地址空间对象及执行成员。槽 0 专用于主执行项，额外线程使用后续槽；表内引用全局稳定执行槽。`has_other_live_task()` 已改查本地成员，调度器按全局可运行状态选任务。`exec` 替换地址空间对象里的内容，绑定仍能取得最新页表。 [句柄类型](../../include/process/bind_handle.hpp) · [绑定结构](../../include/process/bind.hpp) · [分配与成员查询](../../kernel/task/task_table.cpp#L167)
+
+专项 QEMU 验证主执行项先退出时，槽 0 腾空，旧帧保留到换栈。另一线程继续运行，随后创建的线程复用了旧的全局执行槽并登记到本地槽 2。宿主检查覆盖绑定未解除时拒绝回收执行槽。 [主执行项退出探针](../../.cache/bind-model-qemu-ccye7ms3/final-verified/main-exit/serial.log) · [宿主成员测试](../../test/test_task_table.cpp#L160)
+
+### 3. 收回 sched.cpp 中的业务规则
+
+等待结果的编码、写回、消费，mutex 操作与等待者选择已移至 `user_task_wait.cpp`。`waitpid` 与 `waittid` 共用退出结果编码，结果在写回成功后才消费；线程等待者只查本进程成员。调度器统一处理 syscall 阻塞、回退 `sepc` 及切换，三种 exec 入口复用调用者与多线程检查。 [等待与唤醒](../../kernel/task/user/user_task_wait.cpp) · [阻塞与切换](../../kernel/task/sched.cpp#L520)
+
+B55–B57 的五个 QEMU 专项通过，覆盖失败写回重试、按 TID 唤醒、mutex 争用与持锁退出、exec 和进程槽复用后的锁状态。 [B55](../../.cache/bind-model-qemu-ccye7ms3/final-verified/b55/serial.log) · [B56](../../.cache/bind-model-qemu-ccye7ms3/final-verified/b56/serial.log) · [B57 持锁退出](../../.cache/bind-model-qemu-ccye7ms3/final-verified/b57-owner-exit/serial.log)
+
+### 4. 让 Bind 随进程资源退出一起失效
+
+最后执行项退出时，内核切回内核页表、关闭 FD 并释放用户空间。通知等待者后，解绑并递增绑定槽代数；旧内核栈等换栈后的下一次 trap 回收。父进程随后用 `waitpid` 收取退出记录。`Process` 与 `Bind` 各自分配槽位，reaper 按进程记录查 PID。旧的 `task.proc`、`bind_to(Bind*)` 和 `find_slot_by_pid()` 已移除。 [退出通知与解绑](../../kernel/task/sched.cpp#L555) · [绑定失效](../../kernel/task/task_table.cpp#L259) · [用户资源释放](../../kernel/task/user/user_task_exit.cpp#L14)
+
+最终验收包括 4 项 CTest、27 项进程检查、两个 QEMU 回滚探针及 500 轮压力测试。压力测试执行 2000 个 worker，按真实槽位复用验证旧代数失效。另复跑 B58 管道、重定向、挂盘目录与 B64 UART 中断。 [进程回归](../../.cache/process-regression/20261206-182823-4/results.json) · [压力回归](../../.cache/task-table-stress/20261206-182827-92/results.json) · [B58 串口](../../.cache/bind-model-console-l6l9tl8h/b58-shell.log) · [B64 串口](../../.cache/bind-model-console-l6l9tl8h/b64-irq.log)
+
+### 5. 用一个真实操作验证 EventPool
+
+在隔离宿主副本中对真实 `TaskTable`、用户页表及 `fs::syscall_read()` 做了对照。syscall 分派之后，直接读解析一次 `Bind`。缓存回调同样解析一次 `Bind`，此外增加一次事件查找及一次间接调用。这是结构计数。两条路径读到相同字节，探针还覆盖坏地址重试、`dup2`、关闭 FD、绑定槽复用和事件取消。同步 `read` 保留直接调用。EventPool 的后续接线需要一条确实跨执行时机的操作。 [探针脚本](../../.cache/probe_file_event_pool.py) · [探针日志](../../.cache/bind-event-probe-anlb0360/host.log#L206)
+
+### 后续独立步骤：线程迁入新进程
+
+用 A 的槽 1 转为 B 的槽 0 做独立验证。迁移前先定 TID、既有 `waittid`、FD 和地址空间继承的语义。准备 B 失败时 A 的成员表和原执行项应仍可用。提交成功后核对 A 与 B 的各自归属以及 B 用新页表从保存的现场继续执行。现有真实线程、进程回收和 `BindHandle` 都可作为本实验的基础。 [迁移模型](#将调用线程迁入新进程)
+
+### 本轮收口改动文件
+
+| 范围 | 文件 |
+| --- | --- |
+| 绑定和进程所有权 | `include/process/bind_handle.hpp`、`include/process/bind.hpp`、`include/process/process.hpp`、`kernel/process/process.cpp` |
+| 执行槽、分配与调度 | `include/task/private/task.hpp`、`include/task/private/task_table.hpp`、`kernel/task/task.cpp`、`kernel/task/task_table.cpp`、`kernel/task/sched.cpp` |
+| 创建、执行、退出和等待 | `include/task/private/user_task.hpp`、`include/task/private/user_task_wait.hpp`、`kernel/task/user/user_task_create.cpp`、`kernel/task/user/user_task_exec.cpp`、`kernel/task/user/user_task_exit.cpp`、`kernel/task/user/user_task_wait.cpp`、`kernel/task/task.mk` |
+| 退出结果的 ABI 写回 | `kernel/task/syscall_dispatch.cpp` |
+| 验证 | `test/console_fd/main.cpp`、`test/test_process_files.cpp`、`test/task_factory.hpp`、`test/test_task_table.cpp`、`test/process_regression/probe.cpp`、`test/process_regression/probe.hpp`、`test/process_regression/sched_observers.cpp`、`test/user_stress/observer.inc` |
+
+### 验收与收口
+
+- 常规用 `make -j4`、`make test` 和 `make test-process`。成员、创建或退出路径变更后加跑 `make test-qemu` 与 `make test-stress TASK_STRESS_ROUNDS=500`。旧专项的触发步骤沿用对应批次记录。重构结束复跑 B64 收字节、B58 单管道和相关线程用例。 [验证入口](../../Makefile#L52)
+- 按调用方逐项核对删减。文件层只拿所需资源，调度器只管理执行状态，每项绑定或等待关系有一个权威来源。以「修改 `ThreadExitRecord` 的内部字段需要改哪些文件」和「替换 FD 表内部表示需要改哪些文件」复查边界。
+- 记录已删旧入口、仍有实际调用者的兼容入口、对应回归证据与剩余事项。本轮收口后再决定下一个功能批次。
 
 ## 5. 第一步完成，同步读的 FD 边界（2026-11-29）
 

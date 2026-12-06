@@ -64,6 +64,14 @@ long BuiltinFile::read_at(
     return static_cast<long>(count);
 }
 
+BuiltinFileSystem::BuiltinFileSystem(
+    std::span<const BuiltinFile> files
+) noexcept {
+    // init() must run in the constructor body because the fields are already
+    // default-initialized. A rejected input remains retryable through init().
+    initialized_ = init(files) == 0;
+}
+
 int BuiltinFileSystem::init (
     std::span<const BuiltinFile> files
 ) noexcept {

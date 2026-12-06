@@ -104,7 +104,6 @@ public:
     unsigned char* destination{};
 
     ProcessFixture() {
-        require(process.bind_to(&bind), "bind the fixture process to its descriptor table");
         host_set_satp(0);
         kernel_ = sv39_create_page_table();
         require(kernel_ != nullptr, "allocate a borrowed kernel template root");
@@ -139,7 +138,7 @@ public:
 
     long open(std::string_view path) {
         std::memcpy(source, path.data(), path.size());
-        return fs::syscall_open_file(process, kSource, path.size());
+        return fs::syscall_open_file(bind.files, process.root(), kSource, path.size());
     }
 
     void finish() {
@@ -378,6 +377,8 @@ void test_standard_stream_inheritance_holes_and_transfer() {
 
 void test_standard_stream_syscall_directions() {
     ProcessFixture fixture;
+    auto& files = fixture.bind.files;
+    const auto* root = fixture.process.root();
     const PageSnapshot before;
     fs::FileDescriptorTable pending{};
     require_equal(fs::prepare_standard_streams(pending), 0, "user-mode service prepares a complete standard table");
@@ -390,38 +391,40 @@ void test_standard_stream_syscall_directions() {
     const auto writes = g_capture.writes;
     const auto output = g_capture.output_size;
     for (int fd : {TINYOS_STDOUT_FILENO, TINYOS_STDERR_FILENO}) {
-        require_equal(fs::syscall_read(fixture.process, fd, 0, 0), -1L,
+        require_equal(fs::syscall_read(files, root, fd, 0, 0), -1L,
                       "output streams reject zero-length syscall reads");
-        require_equal(fs::syscall_read(fixture.process, fd, ProcessFixture::kDestination, 1), -1L,
+        require_equal(fs::syscall_read(
+                          files, root, fd, ProcessFixture::kDestination, 1), -1L,
                       "output streams reject positive reads before polling or copying");
     }
-    require_equal(fs::syscall_write_fd(fixture.process, TINYOS_STDIN_FILENO, 0, 0), -1L,
+    require_equal(fs::syscall_write_fd(fixture.bind.files, fixture.process.root(), TINYOS_STDIN_FILENO, 0, 0), -1L,
                   "stdin rejects zero-length syscall writes");
-    require_equal(fs::syscall_write_fd(fixture.process, TINYOS_STDIN_FILENO, 0, 1), -1L,
+    require_equal(fs::syscall_write_fd(fixture.bind.files, fixture.process.root(), TINYOS_STDIN_FILENO, 0, 1), -1L,
                   "stdin rejects positive writes even with an invalid source");
-    require_equal(fs::syscall_read(fixture.process, TINYOS_STDIN_FILENO, 0, 0), 0L,
+    require_equal(fs::syscall_read(files, root, TINYOS_STDIN_FILENO, 0, 0), 0L,
                   "readable stdin permits zero length with an invalid destination");
     for (int fd : {TINYOS_STDOUT_FILENO, TINYOS_STDERR_FILENO}) {
-        require_equal(fs::syscall_write_fd(fixture.process, fd, 0, 0), 0L,
+        require_equal(fs::syscall_write_fd(fixture.bind.files, fixture.process.root(), fd, 0, 0), 0L,
                       "both writable streams permit zero length with an invalid source");
     }
     require(g_capture.reads == polls && g_capture.input_position == 0 && g_capture.writes == writes &&
             g_capture.output_size == output && fixture.destination[0] == 0xa5,
             "direction rejection and legal empty calls preserve hardware input, destination and output");
-    require_equal(fs::syscall_read(fixture.process, TINYOS_STDIN_FILENO, ProcessFixture::kDestination, 1), 1L,
+    require_equal(fs::syscall_read(
+                      files, root, TINYOS_STDIN_FILENO, ProcessFixture::kDestination, 1), 1L,
                   "a subsequent legal stdin read receives the untouched hardware byte");
     require_equal(fixture.destination[0], static_cast<unsigned char>('S'), "denied reads did not lose the original byte");
     const std::array<unsigned char, 3> binary{'X', 0, 255};
     std::copy(binary.begin(), binary.end(), fixture.source);
-    require_equal(fs::syscall_write_fd(fixture.process, TINYOS_STDOUT_FILENO, ProcessFixture::kSource, 1), 1L,
+    require_equal(fs::syscall_write_fd(fixture.bind.files, fixture.process.root(), TINYOS_STDOUT_FILENO, ProcessFixture::kSource, 1), 1L,
                   "stdout writes exactly the requested byte");
-    require_equal(fs::syscall_write_fd(fixture.process, TINYOS_STDERR_FILENO, ProcessFixture::kSource + 1, 2), 2L,
+    require_equal(fs::syscall_write_fd(fixture.bind.files, fixture.process.root(), TINYOS_STDERR_FILENO, ProcessFixture::kSource + 1, 2), 2L,
                   "stderr writes exactly the requested binary suffix");
     require(g_capture.output_size == output + 3 && g_capture.writes == writes + 2 &&
             std::equal(binary.begin(), binary.end(), g_capture.output.begin() + output),
             "standard syscall output preserves actual lengths and binary bytes");
-    require_equal(fs::syscall_close(fixture.process, TINYOS_STDIN_FILENO), 0L, "stdin closes without being repaired");
-    require_equal(fs::syscall_read(fixture.process, TINYOS_STDIN_FILENO, 0, 0), -1L,
+    require_equal(fs::syscall_close(fixture.bind.files, TINYOS_STDIN_FILENO), 0L, "stdin closes without being repaired");
+    require_equal(fs::syscall_read(files, root, TINYOS_STDIN_FILENO, 0, 0), -1L,
                   "a closed standard descriptor rejects even zero length");
     before.expect_unchanged();
     fixture.finish();
@@ -513,6 +516,8 @@ void test_independent_opens_and_inherited_references() {
 
 void test_exact_paths_and_builtin_syscalls() {
     ProcessFixture fixture;
+    auto& files = fixture.bind.files;
+    const auto* root = fixture.process.root();
     const PageSnapshot before;
     const std::array<std::string_view, 4> invalid{
         "/dev/consoleX", "/dev/console/", "/dev/Console", std::string_view{"/dev/console\0", 13}
@@ -523,7 +528,7 @@ void test_exact_paths_and_builtin_syscalls() {
     const long device = fixture.open(kConsolePath);
     if (g_user_mode) {
         require_equal(device, 0L, "a copied exact path opens in user mode");
-        require_equal(fs::syscall_close(fixture.process, device), 0L, "close the exact-path handle");
+        require_equal(fs::syscall_close(fixture.bind.files, device), 0L, "close the exact-path handle");
     } else {
         require_equal(device, -1L, "configured kdbg mode denies user console open");
     }
@@ -533,52 +538,63 @@ void test_exact_paths_and_builtin_syscalls() {
     require_equal(regular, 0L, "builtin open remains available in both console modes");
     const auto reads = g_capture.reads;
     const auto writes = g_capture.writes;
-    require_equal(fs::syscall_read(fixture.process, regular, 0, 0), 0L, "valid zero-length builtin read does not access a destination");
-    require_equal(fs::syscall_read(fixture.process, regular, ProcessFixture::kDestination, 256), 18L,
+    require_equal(fs::syscall_read(
+                      files, root, regular, 0, 0), 0L, "valid zero-length builtin read does not access a destination");
+    require_equal(fs::syscall_read(
+                      files, root, regular, ProcessFixture::kDestination, 256), 18L,
                   "ordinary reads retain their exact short count");
     require(std::memcmp(fixture.destination, kAbout, sizeof(kAbout) - 1) == 0, "builtin read transfers its original bytes");
-    require_equal(fs::syscall_read(fixture.process, regular, 0, 1), 0L, "builtin EOF remains zero instead of would-block");
-    require_equal(fs::syscall_write_fd(fixture.process, regular, 0, 0), -1L, "readonly files reject zero-length FD writes");
-    require_equal(fs::syscall_write_fd(fixture.process, regular, ProcessFixture::kSource, 1), -1L,
+    require_equal(fs::syscall_read(
+                      files, root, regular, 0, 1), 0L, "builtin EOF remains zero instead of would-block");
+    require_equal(fs::syscall_write_fd(fixture.bind.files, fixture.process.root(), regular, 0, 0), -1L, "readonly files reject zero-length FD writes");
+    require_equal(fs::syscall_write_fd(fixture.bind.files, fixture.process.root(), regular, ProcessFixture::kSource, 1), -1L,
                   "readonly files reject nonempty FD writes");
     require(g_capture.reads == reads && g_capture.writes == writes, "ordinary file operations never poll or write the console");
-    require_equal(fs::syscall_close(fixture.process, regular), 0L, "close the builtin reference");
+    require_equal(fs::syscall_close(fixture.bind.files, regular), 0L, "close the builtin reference");
     before.expect_unchanged();
     fixture.finish();
 }
 
 void test_console_read_failure_and_retry() {
     ProcessFixture fixture;
+    auto& files = fixture.bind.files;
+    const auto* root = fixture.process.root();
     const PageSnapshot before;
     const long fd = fixture.open(kConsolePath);
     require(fd >= 0, "open a console for transactional reads");
     supply({});
     const auto polls = g_capture.reads;
     unsigned char pending_byte = 0xa5;
-    const auto* file = fixture.bind.find_open_file(fd);
+    const auto* file = fixture.bind.files.get(fd);
     require_equal(file->read_current({&pending_byte, 1}), long{SYSCALL_ERR_WOULD_BLOCK},
                   "the console file reports temporarily empty input");
     require_equal(pending_byte, static_cast<unsigned char>(0xa5), "an empty stream leaves output alone");
-    require_equal(fs::syscall_read(fixture.process, fd, 0, 0), 0L, "zero-length console read succeeds with an invalid destination");
+    require_equal(fs::syscall_read(
+                      files, root, fd, 0, 0), 0L, "zero-length console read succeeds with an invalid destination");
     require_equal(g_capture.reads, polls, "zero-length reads do not poll hardware");
-    require_equal(fs::syscall_read(fixture.process, fd, 0, 1), long{SYSCALL_ERR_WOULD_BLOCK},
+    require_equal(fs::syscall_read(
+                      files, root, fd, 0, 1), long{SYSCALL_ERR_WOULD_BLOCK},
                   "positive-length temporarily empty input returns would-block before output validation");
     const std::array<unsigned char, 2> input{0, 255};
     supply(input);
-    require_equal(fs::syscall_read(fixture.process, fd, ProcessFixture::kSource, 1), -1L,
+    require_equal(fs::syscall_read(
+                      files, root, fd, ProcessFixture::kSource, 1), -1L,
                   "copying into the read-only user source page fails without consuming input");
     std::array<unsigned char, 2> pending{7, 7};
     require_equal(console::read_console_current(pending), 1L, "failed user delivery retains the received prefix");
     require_equal(pending[0], static_cast<unsigned char>(0), "the pending NUL byte survives failed copy");
-    require_equal(fs::syscall_read(fixture.process, fd, ProcessFixture::kDestination, 1), 1L,
+    require_equal(fs::syscall_read(
+                      files, root, fd, ProcessFixture::kDestination, 1), 1L,
                   "legal retry receives the original byte while a second hardware byte is appended");
     require_equal(fixture.destination[0], static_cast<unsigned char>(0), "retry delivers the original NUL prefix");
-    require_equal(fs::syscall_read(fixture.process, fd, ProcessFixture::kDestination + 1, 1), 1L,
+    require_equal(fs::syscall_read(
+                      files, root, fd, ProcessFixture::kDestination + 1, 1), 1L,
                   "the next read receives the remaining appended byte");
     require_equal(fixture.destination[1], static_cast<unsigned char>(255), "ff remains data rather than an error sentinel");
     require_equal(console::read_console_current(pending), 0L, "only successfully copied bytes were consumed");
-    require_equal(fs::syscall_read(fixture.process, -1, 0, 0), -1L, "invalid read descriptors are rejected before zero-length success");
-    require_equal(fs::syscall_close(fixture.process, fd), 0L, "close the read descriptor");
+    require_equal(fs::syscall_read(
+                      files, root, -1, 0, 0), -1L, "invalid read descriptors are rejected before zero-length success");
+    require_equal(fs::syscall_close(fixture.bind.files, fd), 0L, "close the read descriptor");
     before.expect_unchanged();
     fixture.finish();
 }
@@ -592,13 +608,13 @@ void test_console_write_exact_length_and_failed_copy() {
     std::copy(source.begin(), source.end(), fixture.source);
     const auto output_start = g_capture.output_size;
     const auto calls_start = g_capture.writes;
-    require_equal(fs::syscall_write_fd(fixture.process, fd, 0, 0), 0L,
+    require_equal(fs::syscall_write_fd(fixture.bind.files, fixture.process.root(), fd, 0, 0), 0L,
                   "a zero-length write neither reads an invalid source nor emits the backing array");
     require(g_capture.output_size == output_start && g_capture.writes == calls_start,
             "zero-length writes have no output callback side effect");
-    require_equal(fs::syscall_write_fd(fixture.process, fd, ProcessFixture::kSource, 1), 1L,
+    require_equal(fs::syscall_write_fd(fixture.bind.files, fixture.process.root(), fd, ProcessFixture::kSource, 1), 1L,
                   "a one-byte request reports one byte rather than the 256-byte buffer capacity");
-    require_equal(fs::syscall_write_fd(fixture.process, fd, ProcessFixture::kSource + 1, 2), 2L,
+    require_equal(fs::syscall_write_fd(fixture.bind.files, fixture.process.root(), fd, ProcessFixture::kSource + 1, 2), 2L,
                   "nonempty binary writes use the exact requested length");
     require(g_capture.output_size == output_start + 3 && g_capture.writes == calls_start + 2 &&
             std::equal(source.begin(), source.end(), g_capture.output.begin() + output_start),
@@ -606,19 +622,19 @@ void test_console_write_exact_length_and_failed_copy() {
     const auto output_before_failure = g_capture.output_size;
     const auto calls_before_failure = g_capture.writes;
     fixture.destination[SV39_PAGE_SIZE - 1] = 'P';
-    require_equal(fs::syscall_write_fd(fixture.process, fd,
+    require_equal(fs::syscall_write_fd(fixture.bind.files, fixture.process.root(), fd,
                   ProcessFixture::kDestination + SV39_PAGE_SIZE - 1, 2), -1L,
                   "copying a valid prefix followed by an unmapped page rejects the write");
     require(g_capture.output_size == output_before_failure && g_capture.writes == calls_before_failure,
             "failed complete copy emits none of the already copied prefix");
-    require_equal(fs::syscall_write_fd(fixture.process, fd,
+    require_equal(fs::syscall_write_fd(fixture.bind.files, fixture.process.root(), fd,
                   ProcessFixture::kDestination + SV39_PAGE_SIZE - 1, 1), 1L, "a legal write retry succeeds");
     require_equal(g_capture.output[output_before_failure], static_cast<unsigned char>('P'), "retry outputs the original valid source byte");
-    require_equal(fs::syscall_write_fd(fixture.process, fd, ProcessFixture::kSource, SYSCALL_WRITE_MAX + 1), -1L,
+    require_equal(fs::syscall_write_fd(fixture.bind.files, fixture.process.root(), fd, ProcessFixture::kSource, SYSCALL_WRITE_MAX + 1), -1L,
                   "oversized writes reject before copying or output");
-    require_equal(fs::syscall_write_fd(fixture.process, -1, 0, 0), -1L, "invalid write descriptors reject before empty success");
+    require_equal(fs::syscall_write_fd(fixture.bind.files, fixture.process.root(), -1, 0, 0), -1L, "invalid write descriptors reject before empty success");
     require(!g_capture.overflow, "fixed callback storage covers the complete finite output");
-    require_equal(fs::syscall_close(fixture.process, fd), 0L, "close the writer descriptor");
+    require_equal(fs::syscall_close(fixture.bind.files, fd), 0L, "close the writer descriptor");
     before.expect_unchanged();
     fixture.finish();
 }

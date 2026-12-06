@@ -8,6 +8,13 @@ namespace tinyos::console {
 class ConsoleDevice {
 public:
     constexpr ConsoleDevice() noexcept = default;
+
+    // Complete providers can be installed at construction time. An
+    // incomplete provider leaves the device unready so callers can check
+    // ready() instead of using a separate configure() step.
+    constexpr explicit ConsoleDevice(ConsoleIo io) noexcept
+        : io_((io.try_read != nullptr && io.write != nullptr) ? io : ConsoleIo{}) {}
+
     ConsoleDevice (const ConsoleDevice&) = delete;
     ConsoleDevice& operator=(const ConsoleDevice&) = delete;
     ConsoleDevice (ConsoleDevice&&) = delete;
@@ -19,6 +26,7 @@ public:
     long read_current(std::span<unsigned char> destination) const noexcept;
     int commit_read(size_t count) noexcept;
     long write(std::span<const unsigned char> source) const noexcept;
+    bool enqueue_input(unsigned char byte) noexcept;
 private:
     InputQueue input_{};
     ConsoleIo io_{};

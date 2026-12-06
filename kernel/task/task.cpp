@@ -9,5 +9,5 @@ void task::clear_metadata() noexcept {
     kind = TASK_KIND_KERNEL;
     sleep_ticks = 0;
     user_stack_base = 0;
-    proc = nullptr;
+    binding = {};
 }

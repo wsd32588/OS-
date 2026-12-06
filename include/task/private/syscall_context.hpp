@@ -2,13 +2,20 @@
 #define TINYOS_TASK_PRIVATE_SYSCALL_CONTEXT_HPP
 
 struct trap_frame;
+struct Sv39PageTable;
 
 namespace tinyos {
-class Process;
+namespace fs {
+class FileDescriptorTable;
+}
 
-// Borrow the process for a synchronous user syscall. Returns nullptr for an
-// invalid caller. The borrow ends before rescheduling or returning from the trap.
-Process* current_user_process_for_syscall(trap_frame* frame) noexcept;
+struct FileSyscallResources {
+    fs::FileDescriptorTable* files{};
+    const Sv39PageTable* root{};
+};
+
+// These resources are borrowed only for the synchronous syscall.
+FileSyscallResources current_file_syscall_resources(trap_frame* frame) noexcept;
 }
 
 #endif

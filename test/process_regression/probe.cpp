@@ -3,6 +3,8 @@
 #include "arch/riscv/vm_arch.h"
 #include "drivers/uart.h"
 #include "mm/physical/pmm.h"
+#include "process/process.hpp"
+#include "process/bind.hpp"
 #include "task/builtin_program.h"
 #include "task/syscall.h"
 
@@ -98,10 +100,11 @@ extern "C" int __wrap_user_address_space_release(UserAddressSpace* space) {
     check(releases < 5, "five image lifetimes");
     const unsigned stage = releases;
     const task* owner = regression_task(stage == 4 ? 3 : 2);
+    const auto* process = regression_task_process(owner);
     const int id = stage == 0 ? 2 : stage == 1 ? 4 : stage < 4 ? 5 : 3;
-    check(owner != nullptr && owner->task_id == id && owner->proc->root() == space->root,
+    check(process != nullptr && owner->task_id == id && process->root() == space->root,
           "release matches its actual task and root");
-    check(owner->proc->parent_id() == (stage == 4 ? -1 : 3), "release preserves the process parent");
+    check(process->parent_id() == (stage == 4 ? -1 : 3), "release preserves the process parent");
     check(regression_service_in_use() == 0, "file references closed before final image release");
     const auto a = allocations, f = frees, available = pmm_available_pages();
     gather(space->root);
@@ -110,7 +113,7 @@ extern "C" int __wrap_user_address_space_release(UserAddressSpace* space) {
     const int result = __real_user_address_space_release(space);
     releasing = false;
     check(result == SV39_OK && free_mask == 0x7f && allocations == a && frees == f + 7 &&
-          pmm_available_pages() == available + 7 && owner->proc->resources_empty(),
+          pmm_available_pages() == available + 7 && space->empty(),
           "image release restores exactly seven pages");
     ++releases;
     static const char* names[] = {"release U0 seven pages", "release SPAWN4 seven pages",
@@ -124,7 +127,8 @@ extern "C" int __wrap_task_reap(int id) {
     const int result = __real_task_reap(id);
     const task* recycled = regression_task(2);
     check(result == 0 && allocations == a && frees == f && pmm_available_pages() == available &&
-          recycled->state == TASK_UNUSED && recycled->task_id == -1 && recycled->proc == nullptr,
+          recycled->state == TASK_UNUSED && recycled->task_id == -1 &&
+          recycled->binding.index == tinyos::BindHandle::kInvalidIndex,
           "reap resets slot without physical-page changes");
     ++reaps;
     pass("reap zero PMM");
@@ -181,8 +185,12 @@ extern "C" void regression_after_boot() {
     boot_allocations = allocations;
     boot_frees = frees;
     boot_available = pmm_available_pages();
-    check(regression_task(2)->task_id == 2 && regression_task(2)->proc->parent_id() == 3 &&
-          regression_task(3)->task_id == 3 && regression_task(3)->proc->parent_id() == -1,
+    const task* first = regression_task(2);
+    const task* reaper = regression_task(3);
+    const auto* first_process = regression_task_process(first);
+    const auto* reaper_process = regression_task_process(reaper);
+    check(first_process != nullptr && first->task_id == 2 && first_process->parent_id() == 3 &&
+          reaper_process != nullptr && reaper->task_id == 3 && reaper_process->parent_id() == -1,
           "two bootstrap users have the original parent relation");
     pass("boot two S and two U");
 }

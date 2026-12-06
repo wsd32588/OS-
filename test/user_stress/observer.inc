@@ -7,9 +7,11 @@ unsigned long stress_allocations, stress_frees, stress_base_allocations, stress_
 unsigned long stress_available, stress_rounds, stress_full_batches;
 bool stress_started, stress_finished, stress_root_exiting;
 task* stress_root;
+const tinyos::Process* stress_root_process;
 int stress_root_pid;
 task* stress_tasks[tinyos::TaskTable::kCapacity];
 tinyos::Process* stress_processes[tinyos::TaskTable::kCapacity];
+tinyos::BindHandle stress_bindings[tinyos::TaskTable::kCapacity];
 void* stress_live_pages[64];
 
 [[noreturn]] void stress_observer_fail(const char* reason) {
@@ -39,11 +41,15 @@ void stress_check_storage(void) {
 void stress_checkpoint(unsigned long phase, const trap_frame* frame) {
     task* current = current_user_task_metadata();
     stress_check(current != nullptr && supervisor_interrupts_disabled(), "USER checkpoint SIE0");
+    const auto* current_bind = g_task_table.binding(current->binding);
+    stress_check(current_bind != nullptr && current_bind->process != nullptr, "live caller binding");
+    const tinyos::Process* current_process = current_bind->process;
     if (phase == 0x1d) {
-        stress_check(!stress_started && current->proc->parent_id() == tinyos::kNoParentId &&
-                     current->proc->pid() == g_user_reaper_id, "initial reaper");
+        stress_check(!stress_started && current_process->parent_id() == tinyos::kNoParentId &&
+                     current_process->pid() == g_user_reaper_id, "initial reaper");
         stress_root = current;
-        stress_root_pid = current->proc->pid();
+        stress_root_process = current_process;
+        stress_root_pid = current_process->pid();
         stress_base_allocations = stress_allocations;
         stress_base_frees = stress_frees;
         stress_available = pmm_available_pages();
@@ -57,7 +63,8 @@ void stress_checkpoint(unsigned long phase, const trap_frame* frame) {
         uart_puts("[stress-observer] baseline ready\n");
         return;
     }
-    stress_check(stress_started && current == stress_root && current->proc->pid() == stress_root_pid,
+    stress_check(stress_started && current == stress_root && current_process == stress_root_process &&
+                 current_process->pid() == stress_root_pid,
                  "same root identity");
     const uintptr_t frame_address = reinterpret_cast<uintptr_t>(frame);
     const uintptr_t stack_begin = reinterpret_cast<uintptr_t>(current->context.stack);
@@ -70,10 +77,18 @@ void stress_checkpoint(unsigned long phase, const trap_frame* frame) {
                      g_task_table.high_water() == tinyos::TaskTable::kCapacity, "full cohort order");
         for (int i = 0; i < tinyos::TaskTable::kCapacity; ++i) {
             const task* item = g_task_table.at(i);
+            const auto* bind = g_task_table.binding(item->binding);
             stress_check(item->state != TASK_UNUSED && item->kind == TASK_KIND_USER &&
-                         item->proc == g_task_table.process_at(i), "five real USER records");
-            stress_check(item == stress_root || item->proc->parent_id() == stress_root_pid,
+                         bind != nullptr && bind->process != nullptr &&
+                         bind->process->pid() == item->task_id && bind->members[0] == item,
+                         "five real USER records with distinct main bindings");
+            stress_check(item == stress_root || bind->process->parent_id() == stress_root_pid,
                          "worker belongs to actual root");
+            if (stress_rounds > 0 && item != stress_root) {
+                stress_check(g_task_table.binding(stress_bindings[i]) == nullptr,
+                             "previous generation stays invalid after slot reuse");
+            }
+            stress_bindings[i] = item->binding;
         }
         ++stress_full_batches;
         return;
@@ -87,7 +102,9 @@ void stress_checkpoint(unsigned long phase, const trap_frame* frame) {
             const task* item = g_task_table.at(i);
             if (item == stress_root) { continue; }
             const tinyos::Process* process = g_task_table.process_at(i);
-            stress_check(item->state == TASK_UNUSED && item->task_id == -1 && item->proc == nullptr &&
+            stress_check(item->state == TASK_UNUSED && item->task_id == -1 &&
+                         item->binding.index == tinyos::BindHandle::kInvalidIndex &&
+                         g_task_table.binding(stress_bindings[i]) == nullptr &&
                          item->context.frame == nullptr && process->resources_empty() &&
                          process->parent_id() == tinyos::kNoParentId &&
                          process->exit_info().reason == TASK_EXIT_NONE &&
@@ -161,7 +178,8 @@ extern "C" trap_frame* __wrap_syscall_handle(trap_frame* frame) {
     }
     trap_frame* result = __real_syscall_handle(frame);
     if (root_exit) {
-        stress_check(stress_root->state == TASK_DEAD && stress_root->proc->resources_empty() &&
+        stress_check(stress_root->state == TASK_DEAD && stress_root_process->resources_empty() &&
+                     g_task_table.binding(stress_root->binding) == nullptr &&
                      pmm_available_pages() == stress_available + 7, "final root resources released");
         const unsigned long expected = TEST_STRESS_ROUNDS * 35 + ((TEST_STRESS_ROUNDS + 3) / 4) * 7;
         stress_check(stress_allocations - stress_base_allocations == expected &&

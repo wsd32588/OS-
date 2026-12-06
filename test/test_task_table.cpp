@@ -19,8 +19,9 @@ static_assert(!std::is_move_constructible_v<tinyos::TaskTable>);
 void check_empty_record(const TestTask& item) {
     require_equal(item.execution->state, TASK_UNUSED, "reaped slot is UNUSED");
     require_equal(item.execution->task_id, -1, "reaped identity is cleared");
-    require(item.execution->proc == nullptr && item.execution->context.frame == nullptr,
-            "reaped record drops borrowed Process and frame pointers");
+    require(item.execution->binding.index == tinyos::BindHandle::kInvalidIndex &&
+            item.execution->context.frame == nullptr,
+            "reaped record clears its binding handle and frame pointer");
     require(item.process->resources_empty(), "reaped Process keeps an empty space");
     require_equal(item.process->parent_id(), tinyos::kNoParentId,
                   "reaped Process clears its parent");
@@ -135,25 +136,73 @@ void test_pid_lookup_and_recycle() {
     auto& table = factory.table();
     task* kernel = nullptr;
     require_equal(table.allocate(TASK_KIND_KERNEL, &kernel), 0, "allocate kernel task zero");
-    require_equal(table.find_slot_by_pid(0), -1, "kernel task zero has no user PID");
+    require(table.find_process(0) == nullptr, "kernel task zero has no user PID");
 
     const TestTask child = factory.create(77, 1);
     constexpr int pid = 73;
     child.process->set_pid(pid);
     require_equal(child.process, table.process_at(0), "find the process failed");
-    require_equal(table.find_slot_by_pid(pid), child.slot, "find the process by its own PID");
-    require_equal(table.find_slot_by_pid(child.id), -1, "task ID cannot match a different PID");
+    require(table.find_process(pid) == child.process, "find the process by its own PID");
+    require(table.find_process(child.id) == nullptr, "task ID cannot match a different PID");
 
     factory.finish(child, 0);
-    require_equal(table.find_slot_by_pid(pid), child.slot, "dead process keeps PID until reaped");
+    require(table.find_process(pid) == child.process, "dead process keeps PID until reaped");
     factory.reap(child);
     require_equal(child.process->pid(), -1, "reap clears the process in its own slot");
-    require_equal(table.find_slot_by_pid(pid), -1, "reaped PID no longer resolves");
+    require(table.find_process(pid) == nullptr, "reaped PID no longer resolves");
 
     const TestTask replacement = factory.create(77, 2);
     require_equal(replacement.slot, child.slot, "allocate the recycled slot");
-    require_equal(table.find_slot_by_pid(replacement.process->pid()), replacement.slot,
-                  "new PID resolves to the recycled slot");
+    require(table.find_process(replacement.process->pid()) == replacement.process,
+            "new PID resolves to the new process record");
+}
+
+void test_binding_membership_and_generation() {
+    TaskFactory factory;
+    auto& table = factory.table();
+    const TestTask main = factory.create(77, 1);
+    const auto handle = main.execution->binding;
+    auto* bind = table.binding(handle);
+    require(bind != nullptr && bind->members[0] == main.execution,
+            "the main thread occupies local slot zero");
+
+    task* worker = nullptr;
+    require(table.allocate(TASK_KIND_USER, &worker, main.process) >= 0 && worker != nullptr,
+            "allocate a secondary thread in the same process");
+    require(table.binding(worker->binding) == bind && bind->members[1] == worker,
+            "the secondary thread shares the binding and uses a later slot");
+
+    main.execution->state = TASK_DEAD;
+    require_equal(table.recycle_dead_slot(main.slot), tinyos::TaskTable::RecycleResult::WrongState,
+                  "a dead execution slot still needs to detach from its binding");
+    require(table.retire_binding(*main.execution), "remove the main thread's membership");
+    require_equal(table.recycle_dead_slot(main.slot), tinyos::TaskTable::RecycleResult::Ok,
+                  "recycle the main execution slot while the worker lives");
+    require(table.binding(handle) == bind && bind->members[0] == nullptr && bind->members[1] == worker,
+            "the worker keeps the binding alive and slot zero remains reserved");
+
+    task* later = nullptr;
+    require(table.allocate(TASK_KIND_USER, &later, main.process) >= 0 && later != nullptr,
+            "allocate another secondary thread after the main thread exits");
+    require(bind->members[0] == nullptr && bind->members[2] == later,
+            "secondary allocation skips the reserved main slot");
+
+    later->state = TASK_DEAD;
+    require(table.retire_binding(*later), "remove the later thread's membership");
+    require_equal(table.recycle_dead_slot(table.slot_of(later)), tinyos::TaskTable::RecycleResult::Ok,
+                  "recycle the later execution slot");
+    main.process->record_exit({TASK_EXIT_REQUESTED, 12, 0});
+    worker->state = TASK_DEAD;
+    require(table.retire_binding(*worker) && table.binding(handle) == nullptr,
+            "the last execution item invalidates the binding");
+    require_equal(table.recycle_dead_slot(table.slot_of(worker)), tinyos::TaskTable::RecycleResult::Ok,
+                  "recycle the last execution slot separately");
+
+    const TestTask replacement = factory.create(77, 2);
+    require(replacement.execution->binding.index == handle.index && table.binding(handle) == nullptr,
+            "a reused slot rejects the stale binding generation");
+    require(table.find_process(main.id) == main.process && main.process->exit_info().status == 12,
+            "the old PID keeps its exit record while the binding slot is reused");
 }
 } // namespace
 
@@ -168,6 +217,10 @@ int test_task_table() {
     }
     if (!run_case("task table: PID lookup uses process identity and clears it on reap",
                   test_pid_lookup_and_recycle)) {
+        return -1;
+    }
+    if (!run_case("task table: binding membership and generation follow execution lifetime",
+                  test_binding_membership_and_generation)) {
         return -1;
     }
     return 0;

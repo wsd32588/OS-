@@ -3,6 +3,7 @@
 #include "arch/riscv/trap.h"
 #include "arch/riscv/vm_arch.h"
 #include "drivers/uart.h"
+#include "process/bind.hpp"
 #include "process/process.hpp"
 #include "runtime/panic.h"
 #include "task/private/task.hpp"
@@ -11,7 +12,7 @@
 namespace tinyos::user_task {
 namespace {
 
-void release_process_resources(Process& process, const Sv39PageTable* kernel_root) {
+void release_process_resources(Bind& bind, const Sv39PageTable* kernel_root) {
     if (sv39_activate(kernel_root) != SV39_OK) {
         uart_puts("[sched] activating kernel root failed\n");
         for (;;) {
@@ -19,8 +20,8 @@ void release_process_resources(Process& process, const Sv39PageTable* kernel_roo
         }
     }
 
-    process.binding()->close_files();
-    const int res = process.release_address_space();
+    bind.close_files();
+    const int res = bind.process->release_address_space();
 
     if (res != SV39_OK) {
         uart_puts("[user memory] release failed: ");
@@ -33,30 +34,26 @@ void release_process_resources(Process& process, const Sv39PageTable* kernel_roo
 }
 } // namespace
 
-int find_reaper(const TaskTable& table, int reaper_pid) noexcept {
-    const int slot_index = table.find_slot_by_pid(reaper_pid);
-    if (slot_index < 0) {
-        return -1;
+const Process* find_reaper(const TaskTable& table, int reaper_pid) noexcept {
+    const Process* reaper = table.find_process(reaper_pid);
+    if (reaper == nullptr || reaper->exit_info().reason != TASK_EXIT_NONE ||
+        reaper->root() == nullptr || reaper->parent_id() != kNoParentId) {
+        return nullptr;
     }
-
-    const struct task& reaper = *table.at(slot_index);
-    if (reaper.kind != TASK_KIND_USER || reaper.state == TASK_DEAD || reaper.proc == nullptr ||
-        reaper.proc->root() == nullptr || reaper.proc->parent_id() != tinyos::kNoParentId) {
-        return -1;
-    }
-
-    return slot_index;
+    return reaper;
 }
 
 void finish(
     TaskTable& table,
     task& current,
+    Bind& bind,
     const trap_frame& frame,
     const Sv39PageTable* kernel_root,
     int reaper_pid,
     TaskExitReason reason,
     long status
 ) {
+    Process& process = *bind.process;
     current.state = TASK_DEAD;
     const TaskExitInfo exit_info{
         .reason = reason,
@@ -64,21 +61,21 @@ void finish(
         .fault_scause = reason == TASK_EXIT_FAULT ? frame.scause : 0,
     };
 
-    if (table.has_other_live_task(current)) {
+    if (bind.has_other_live_task(current)) {
         if (current.user_stack_base != 0) {
             const int result =
-                current.proc->release_thread_stack(current.user_stack_base);
+                process.release_thread_stack(current.user_stack_base);
             if (result != SV39_OK) {
                 PANIC_KERNEL("thread stack release failed");
             }
         }
 
-        if (auto* info = current.proc->thread_exit_info(current.task_id); info != nullptr) {
+        if (auto* info = process.thread_exit_info(current.task_id); info != nullptr) {
             *info = exit_info;
         }
         return;
     }
-    const int current_pid = current.proc->pid();
+    const int current_pid = process.pid();
     const bool is_reaper = current_pid == reaper_pid;
 
     if (is_reaper) {
@@ -89,7 +86,7 @@ void finish(
             }
         }
     } else {
-        if (find_reaper(table, reaper_pid) < 0) {
+        if (find_reaper(table, reaper_pid) == nullptr) {
             uart_puts("[task] invalid user reaper\n");
             for (;;) {
                 asm volatile("wfi");
@@ -99,7 +96,7 @@ void finish(
         table.reparent_children(current_pid, reaper_pid);
     }
 
-    current.proc->record_exit(exit_info);
+    process.record_exit(exit_info);
 
     if (reason == TASK_EXIT_FAULT) {
         uart_puts("\n[user fault]\n");
@@ -117,21 +114,21 @@ void finish(
     }
 
     const int task_id = current.task_id;
-    release_process_resources(*current.proc, kernel_root);
+    release_process_resources(bind, kernel_root);
 
-    if (current.proc->exit_info().reason == TASK_EXIT_REQUESTED) {
+    if (process.exit_info().reason == TASK_EXIT_REQUESTED) {
 #if TINYOS_KERNEL_TRACE
         uart_puts("[task] user exit id=");
         uart_put_hex((unsigned long)task_id);
         uart_puts(" status=");
-        uart_put_hex((unsigned long)current.proc->exit_info().status);
+        uart_put_hex((unsigned long)process.exit_info().status);
         uart_putchar('\n');
 #endif
     } else {
         uart_puts("[task] user fault id=");
         uart_put_hex((unsigned long)task_id);
         uart_puts(" scause=");
-        uart_put_hex(current.proc->exit_info().fault_scause);
+        uart_put_hex(process.exit_info().fault_scause);
         uart_putchar('\n');
     }
 }

@@ -34,12 +34,11 @@ int task_create_user_from_frame(
     *child->context.frame = snapshot;
     child->context.frame->a0 = 0;
 
-    child->proc->adopt(candidate);
-    child->proc->binding()->adopt_file_descriptors(pending_files);
-
-    child->proc->set_parent_id(parent_id);
-
-    return child->proc->pid();
+    Bind& bind = *table.binding(child->binding);
+    bind.process->adopt(candidate);
+    bind.adopt_file_descriptors(pending_files);
+    bind.process->set_parent_id(parent_id);
+    return task_id;
 }
 
 int discard_fork_candidate(UserAddressSpace& candidate) {
@@ -160,10 +159,11 @@ int create(
      *不把内核 gp 暴露给用户初始上下文
      */
 
-    task->proc->adopt(source);
-    task->proc->binding()->adopt_file_descriptors(pending_files);
-    task->proc->set_parent_id(parent_id);
-    return task->proc->pid();
+    Bind& bind = *table.binding(task->binding);
+    bind.process->adopt(source);
+    bind.adopt_file_descriptors(pending_files);
+    bind.process->set_parent_id(parent_id);
+    return task_id;
 }
 
 int fork(TaskTable& table, task& parent, const trap_frame& frame) {
@@ -177,7 +177,9 @@ int fork(TaskTable& table, task& parent, const trap_frame& frame) {
 
     uint64_t physical_address{};
     uint64_t flags{};
-    const Sv39PageTable* root = parent.proc->root();
+    Bind& bind = *table.binding(parent.binding);
+    Process& process = *bind.process;
+    const Sv39PageTable* root = bind.root();
 
     const uint64_t pc_flags = SV39_PTE_U | SV39_PTE_X;
     int res = root->query(pc.val(), &physical_address, &flags);
@@ -197,21 +199,21 @@ int fork(TaskTable& table, task& parent, const trap_frame& frame) {
     const struct trap_frame snapshot = frame;
     UserAddressSpace candidate{};
 
-    const int result = parent.proc->clone_address_space(candidate);
+    const int result = process.clone_address_space(candidate);
     if (result != SV39_OK) {
         return discard_fork_candidate(candidate);
     }
 
     fs::FileDescriptorTable pending_files{};
 
-    if (parent.proc->binding()->clone_file_descriptors(pending_files) != 0) {
+    if (bind.clone_file_descriptors(pending_files) != 0) {
         return discard_fork_candidate(candidate);
     }
 
     asm volatile("fence.i" ::: "memory");
 
     const int new_pid = task_create_user_from_frame(
-        table, snapshot, candidate, parent.proc->pid(), pending_files);
+        table, snapshot, candidate, process.pid(), pending_files);
 
     if (new_pid < 0) {
         fs::close_all_files(pending_files);

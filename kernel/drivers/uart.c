@@ -6,6 +6,10 @@
 #define UART_LSR_THRE (1U << 5)
 #define UART_RBR_OFFSET 0
 #define UART_LSR_DR (1U << 0)
+#define UART_IER_OFFSET 1
+#define UART_LCR_OFFSET 3
+#define UART_LCR_DLAB  (1U << 7)
+#define UART_IER_RDI   (1U << 0)
 
 void uart_putchar(char ch) {
     volatile unsigned char *uart =
@@ -45,4 +49,20 @@ int uart_try_getchar(void) {
     }
 
     return (int)uart[UART_RBR_OFFSET];
+}
+
+void uart_enable_rx_interrupt(void) {
+    volatile unsigned char* uart =
+        (volatile unsigned char*)UART0_BASE;
+
+    // QEMU reset 后 DLAB=0；保留其他线路格式位。
+    const unsigned char lcr = uart[UART_LCR_OFFSET];
+    if ((lcr & UART_LCR_DLAB) != 0) {
+        uart[UART_LCR_OFFSET] =
+            (unsigned char)(lcr & ~UART_LCR_DLAB);
+    }
+
+    // 只增加 RDI，不覆盖其他 IER 位。
+    uart[UART_IER_OFFSET] =
+        (unsigned char)(uart[UART_IER_OFFSET] | UART_IER_RDI);
 }

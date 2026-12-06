@@ -8,11 +8,12 @@
 #include "fs/file_syscall.h"
 #include "fs/file_syscall.hpp"
 #include "mm/user_address_space/user_access.h"
-#include "process/process.hpp"
+#include "process/process.hpp" // ThreadState enumerators for the mutex handlers.
 #include "process/spawn.h"
 
 #include "task/builtin_program.h"
 #include "task/private/syscall_context.hpp"
+#include "task/private/user_task_wait.hpp"
 #include "task/sched.h"
 #include "task/task_exit_result.h"
 #include "task/timer.h"
@@ -73,16 +74,7 @@ long syscall_waitpid(long requested_id, uintptr_t result_address) {
     }
 
     TaskExitResult result{};
-    switch (info.reason) {
-    case TASK_EXIT_REQUESTED:
-        result.reason = TASK_RESULT_REQUESTED;
-        result.status = static_cast<int64_t>(info.status);
-        break;
-    case TASK_EXIT_FAULT:
-        result.reason = TASK_RESULT_FAULT;
-        result.fault_scause = static_cast<uint64_t>(info.fault_scause);
-        break;
-    default:
+    if (!tinyos::user_task::encode_exit_result(info, result)) {
         return -1;
     }
 
@@ -182,42 +174,54 @@ trap_frame* finish_exec(trap_frame* frame, int result) {
 }
 
 template <auto Operation, typename... Args>
-trap_frame* handle_process_file(trap_frame* frame, Args... args) {
-    tinyos::Process* process = tinyos::current_user_process_for_syscall(frame);
-    return return_result(frame, process == nullptr ? -1 : Operation(*process, args...));
+trap_frame* handle_file(trap_frame* frame, Args... args) {
+    const auto [files, root] = tinyos::current_file_syscall_resources(frame);
+    long result = -1;
+    if (root != nullptr) {
+        if constexpr (requires { Operation(root, args...); }) {
+            result = Operation(root, args...);
+        } else if (files != nullptr) {
+            if constexpr (requires { Operation(*files, root, args...); }) {
+                result = Operation(*files, root, args...);
+            } else {
+                result = Operation(*files, args...);
+            }
+        }
+    }
+    return return_result(frame, result);
 }
 
 trap_frame* handle_read_fd(trap_frame* frame) {
-    return handle_process_file<tinyos::fs::syscall_read>(
+    return handle_file<tinyos::fs::syscall_read>(
         frame, static_cast<long>(frame->a0), frame->a1, frame->a2);
 }
 
 template <bool ExplicitFlags>
 trap_frame* handle_open_fd(trap_frame* frame) {
     const uint64_t flags = ExplicitFlags ? frame->a2 : 0;
-    return handle_process_file<tinyos::fs::syscall_open_file>(frame, frame->a0, frame->a1, flags);
+    return handle_file<tinyos::fs::syscall_open_file>(frame, frame->a0, frame->a1, flags);
 }
 
 trap_frame* handle_close_fd(trap_frame* frame) {
-    return handle_process_file<tinyos::fs::syscall_close>(frame, static_cast<long>(frame->a0));
+    return handle_file<tinyos::fs::syscall_close>(frame, static_cast<long>(frame->a0));
 }
 
 trap_frame* handle_dup2(trap_frame* frame) {
-    return handle_process_file<tinyos::fs::syscall_dup2>(
+    return handle_file<tinyos::fs::syscall_dup2>(
         frame, static_cast<long>(frame->a0), static_cast<long>(frame->a1));
 }
 
 trap_frame* handle_write_fd(trap_frame* frame) {
-    return handle_process_file<tinyos::fs::syscall_write_fd>(
+    return handle_file<tinyos::fs::syscall_write_fd>(
         frame, static_cast<long>(frame->a0), frame->a1, frame->a2);
 }
 
 trap_frame* handle_pipe(trap_frame* frame) {
-    return handle_process_file<tinyos::fs::syscall_pipe>(frame, frame->a0);
+    return handle_file<tinyos::fs::syscall_pipe>(frame, frame->a0);
 }
 
 trap_frame* handle_read_disk_dir(trap_frame* frame) {
-    return handle_process_file<tinyos::fs::syscall_read_disk_dir>(frame, frame->a0, frame->a1);
+    return handle_file<tinyos::fs::syscall_read_disk_dir>(frame, frame->a0, frame->a1);
 }
 
 template <bool ExplicitProgram>

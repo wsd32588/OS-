@@ -3,7 +3,6 @@
 #include "arch/riscv/vm_arch.h"
 #include "mm/physical/pmm.h"
 #include "mm/user_address_space/user_address_space.h"
-#include "process/bind.hpp"
 
 namespace tinyos {
 namespace {
@@ -23,14 +22,6 @@ const Sv39PageTable* Process::root() const noexcept {
 
 const TaskExitInfo& Process::exit_info() const noexcept {
     return exit_info_;
-}
-
-Bind* Process::binding() noexcept {
-    return bind_;
-}
-
-const Bind* Process::binding() const noexcept {
-    return bind_;
 }
 
 void Process::set_pid(int pid) noexcept {
@@ -89,11 +80,6 @@ bool Process::set_tid(int index, int tid) noexcept {
     return true;
 }
 
-[[nodiscard]]
-int Process::owner_mutex_tid() const noexcept {
-    return mutex_owner_tid;
-}
-
 int Process::mutex(int tid, ThreadState state) noexcept {
     if (tid < 0) {
         return -1;
@@ -122,7 +108,7 @@ int Process::mutex(int tid, ThreadState state) noexcept {
 }
 
 bool Process::resources_empty() const noexcept {
-    return (bind_ == nullptr || bind_->files_empty()) && user_space_.empty();
+    return binding_.index == BindHandle::kInvalidIndex && user_space_.empty();
 }
 
 int Process::clone_address_space(UserAddressSpace& output) const {
@@ -239,7 +225,6 @@ int Process::reset() {
     }
     parent_id_ = {kNoParentId};
     pid_ = -1;
-    bind_ = nullptr;
     return 0;
 }
 void Process::adopt(UserAddressSpace& source) noexcept {
@@ -257,14 +242,4 @@ int Process::release_address_space() {
     return res;
 }
 
-bool Process::bind_to(
-    Bind* bind
-) noexcept {
-    if (bind == nullptr || bind_ != nullptr) {
-        return false;
-    }
-
-    bind_ = bind;
-    return true;
-}
 }

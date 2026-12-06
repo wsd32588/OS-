@@ -75,8 +75,8 @@ void test_descriptor_copy_reinit_and_empty_file() {
         {path("/bin/worker"), {kText, sizeof(kText) - 1}},
         {path("/empty"), {}}
     }};
-    BuiltinFileSystem fs;
-    require_equal(fs.init(files), 0, "initialize independent stored descriptors");
+    BuiltinFileSystem fs{files};
+    require(fs.initialized(), "initialize independent stored descriptors by direct construction");
     const BuiltinFile* original = fs.lookup(path("/bin/demo"));
     require(original != nullptr && original != &files[0], "lookup borrows the filesystem record");
     files.fill({});

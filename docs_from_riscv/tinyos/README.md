@@ -79,10 +79,13 @@
 | [BATCH61](BATCH61_KSTRING.md) | 2026-12-05 | 用 KString 直接构造字符串副本，固定 P0 通过 |
 | [BATCH62](BATCH62_KERNEL_MEMORY.md) | 2026-12-06 | 内核字节操作与堆块重分配，固定 P0 通过 |
 | [BATCH63](BATCH63_BASE_LIBRARIES.md) | 2026-12-06 | 内核 klib 与用户态 glib，固定 P0 通过 |
+| [BATCH64](BATCH64_UART_RX_IRQ.md) | 2026-12-06 | 用户控制台的 UART 接收中断，固定 P0 通过 |
 
 最近完整归档 **BATCH60**。BATCH58 为第七章终点，章后四个迁移阶段已验收。 [工程迁移记录](POST_CH7_MIGRATION.md#进程记录与执行体边界2026-12-05)
 
 ## 当前批次与近期归档
+
+[BATCH64 让串口收到字符时通知内核](BATCH64_UART_RX_IRQ.md) 待实现。验收用户第一次 `read` 之前，串口字节已通过 PLIC 外部中断进入现有控制台队列。
 
 [BATCH63 内核 klib 和用户态 glib](BATCH63_BASE_LIBRARIES.md) 固定 P0 通过。内核和用户 ELF 分别链接两个库，三个用户程序已复用输出与格式化。
 

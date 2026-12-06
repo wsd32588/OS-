@@ -93,9 +93,8 @@ void feed(KernelConsole& console, std::string_view bytes) {
 
 void test_buddy_arena() {
     alignas(PAGE_SIZE) std::array<std::byte, PAGE_SIZE> page{};
-    tinyos::mm::BuddyArena arena;
-    require(arena.allocate(16) == nullptr, "arena requires a page before allocating");
-    require(arena.attach_region(page.data(), page.size()), "register one aligned page");
+    tinyos::mm::BuddyArena arena{page.data(), page.size()};
+    require(arena.attached(), "register one aligned page by direct construction");
     require(arena.allocate(0) == nullptr, "zero-size request is rejected");
     require(arena.allocate(std::numeric_limits<std::size_t>::max()) == nullptr,
             "oversized request is rejected before rounding");

@@ -1,6 +1,6 @@
 # TinyOS 项目记忆
 
-最后更新：2026-12-05
+最后更新：2026-12-06
 
 ## 项目推进安排（2026-11-25）
 
@@ -52,6 +52,19 @@ B61 实现及固定 P0 通过。`tinyos::KString` 支持从 C 字符串和地址
 B62 已接入 `kmemcpy`、`kmemset`、`kmemmove` 和 `krealloc`。字节接口保留目标指针类型，加载器、内置文件、块缓存、磁盘文件和 VirtIO 已复用。伙伴树记录请求字节数，`krealloc` 支持原地调整和搬移，失败保留原块。内核构建、4 项 CTest、27 项进程检查、隔离 QEMU 重分配与挂盘读写通过。 [B62 接口与验收](docs_from_riscv/tinyos/BATCH62_KERNEL_MEMORY.md)
 
 B63 已建立 `build/libklib.a` 和 `build/user/libglib.a`。内核复用内存、字符串和堆代码，shell、worker、matvec 复用用户 I/O 和十进制格式化。共享 C 源码按两端参数分别编译。空树、增量、4 项 CTest、27 项进程检查、两个回滚探针和挂盘 QEMU 通过。代码规范补充了优先复用对应基础库的约定。 [B63 入口与验收](docs_from_riscv/tinyos/BATCH63_BASE_LIBRARIES.md)
+B63 直接构造接线完成。`ConsoleDevice{io}`、`BuiltinFileSystem{files}`、`BuddyArena{page, bytes}` 已支持按创建参数直接构造；不完整输入分别由 `ready()` 或 `initialized()`/`attached()` 报告。`KString` 的两种直接构造保持。启动期 `g_arena` 和 `g_builtin_fs` 在参数齐备后使用 placement new；延迟资源获取仍保留 `configure/init/attach_region`。4 项 CTest（183 PASS）、27 项进程回归、两个 QEMU 回滚探针和 500 轮槽位压力通过。 [B63 构造接入](docs_from_riscv/tinyos/BATCH63_BASE_LIBRARIES.md#直接构造接入2026-12-06)
+
+B64 接线完成，固定 P0 通过。用户控制台启用 UART RX 中断后由 trap 读取并入队，控制台轮询入口返回 0。隔离 QEMU 观察到源号 10 的 `A` 先入队，第一次 `read` 返回 1 和 `A`，第二次返回 `WOULD_BLOCK`。原版用户 shell 与 `kdbg` 均完成命令回归，4 项 CTest 和 27 项进程回归通过。 [B64 验收](docs_from_riscv/tinyos/BATCH64_UART_RX_IRQ.md#验收结果2026-12-06)
+
+作者要求 B64 验收后先做对象边界重构。顺序是同步 `read` 直取 `BindHandle`、迁文件入口与本地任务表、移出调度器中的等待业务、按进程寿命回收 `Bind`、用实际操作验证 `EventPool`。每步列清已删旧路径和回归，收口后再安排阻塞式设备 I/O。 [B64 后的重构顺序](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md#4-b64-后的重构顺序)
+
+B64 后的对象边界重构已收口。`task` 持有带代数的 `BindHandle`，`Bind` 关联进程身份、地址空间、FD 表和本地执行成员，槽 0 留给主执行项。旧 `task.proc`、`bind_to(Bind*)` 与 PID 查执行槽路径已移除。等待结果、mutex 处理和本地唤醒移至 `user_task_wait.cpp`。最后执行项退出时先收资源和通知，再撤销 Bind；换栈后的下一次 trap 回收执行槽，`waitpid` 收独立进程记录。4 项 CTest、27 项进程回归、两个回滚探针、500 轮压力、B55–B57 专项及 B58/B64 QEMU 复验通过。EventPool 隔离对照显示同步 `read` 多一次事件槽查找和一次间接调用，生产路径保留直接调用。线程迁入新进程另定继承与等待语义。 [重构与验证](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md#4-b64-后的重构顺序)
+
+句柄路径已收窄。`ResourceSlots::get()` 的可变与只读重载共用校验逻辑，先检查下标，再取一次槽检查占用和代数；`exec` 和退出用已解析的 `Bind` 查询本地成员。单核 QEMU、`-O0`、每轮 30 万次零字节 `read` 的七轮交错中位数从 1.740 µs 降到 1.665 µs。4 项宿主测试、27 项进程回归及 B55–B57 与主执行项提前退出专项通过。 [基准数据](.cache/bind-lookup-final-4m81hvyy/results.json)
+
+B64 后先验证同步 `read` 的接口边界。`fs::syscall_read()` 现在只借用 FD 表和页表，`handle_read_fd()` 从当前进程取这两项资源，直接调用新接口。4 项 CTest、27 项进程回归和 QEMU 用户 shell 重定向通过。再根据多条入口的实际共性决定是否迁移 `BindHandle`。 [同步 read 的改动与回归](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md#1-收窄同步-read-的依赖)
+
+文件 syscall 入口已迁完。调度侧借出 FD 表和当前页表，文件侧按操作接收资源。旧 `Process&` 适配桥和 `Bind` 的文件操作转发已移除。4 项 CTest、27 项进程回归、QEMU 管道、重定向、磁盘目录和 `pipe` 写回失败回滚通过。 [文件入口迁移](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md#2-迁完文件入口建立进程内任务表)
 
 B61 准备阶段已恢复裸 `kmalloc(bytes)`，增加头文件模板 `kmalloc<T>(bytes)`、`knew<T>()` 和 `kdelete()`。构建、4 项 CTest 及隔离 QEMU 生命周期探针通过，`KString` 可用 `kmalloc<char>(length + 1)` 申请副本。 [堆接口验证](docs_from_riscv/tinyos/BATCH59_KERNEL_HEAP.md#b61-开始时补充类型分配接口)
 
@@ -60,6 +73,14 @@ B61 准备阶段已恢复裸 `kmalloc(bytes)`，增加头文件模板 `kmalloc<T
 2026-11-30 更新第一版目标。TinyOS 以 rCore 第三版正文为参考推进到第 9 章 I/O 设备管理，同时完成冻结文档 S1 的基础架构。既有 rCore 第 1 至第 4 章独立学习记录保留，后续章节用于指导 TinyOS 的批次。当前接着分清单个任务退出与进程整体退出，实际验证同进程真实线程共享资源。虚拟线程批次执行、恢复及 C++ 工具链自举列入后续阶段，§5.1 保留长期目标。 [第一版范围](docs_from_riscv/TINYOS_EVOLUTION.md#第一版的完成范围) · [对象模型](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md)
 
 2026-12-01 作者允许在设计、架构和实现中尝试激进假设，成熟方案可作为验证基线和回退选项。提出实验时先说明假设、涉及的调用路径和可观察结果，按小批验证。涉及大范围改动的实验先与作者确认目标和范围，再实施。
+
+冻结文档 §2.2 已确定访问方向。线程侧持有通向同一个 `Bind` 的引用，由 `Bind` 找到进程身份、FD 表、地址空间及受约束的操作入口；每个线程直接访问自己的 `ResourceSlot`。同步 `read` 的当前路径从执行项直接取得 `BindHandle`。 [对象模型](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md#2-各对象负责什么)
+
+2026-12-06 作者补充 S1 的本地任务表。`Process` 负责建立自己的 `Bind`，由它配对进程内任务表和共享资源容器。任务表槽 0 给主执行项，后续槽给额外线程。进程结束时 `Bind` 随之失效，父进程可随后收取退出记录。额外线程可迁入新进程，使用新 `Bind` 并成为新表的槽 0。
+
+作者以一次核心字段调整牵动二十多个文件为例，明确模块化的验收标准是内部表示变化尽量在所属模块消化，跨模块接口保持调用方依赖的行为。用一次具体字段变更检查需要修改的外部调用点。 [头文件与依赖边界](CODE_STYLE.md#头文件与依赖边界)
+
+`EventPool` 优先承载操作入口，保存可更新的内核回调和所需的资源上下文，让热路径复用已解析的关联；有延迟或跨执行上下文需求时再排队。用真实调用比较它能省掉哪些查找。TinyOS 内核主动使用 C++ 模板、类型化句柄和编译期分发表复用机制。静态已知的路径允许编译器内联，运行期可替换的回调保留一次间接调用。可以在清楚的 Git 检查点上大胆做可验证、可回退的设计实验。 [对象模型迁移](docs_from_riscv/tinyos/OBJECT_MODEL_MIGRATION.md#4-b64-后的重构顺序)
 
 B55 固定 P0 通过，三道理解题已归档。每进程 4 条定长线程记录，`create_thread()` 登记 TID，`finish()` 保存非最后线程的退出结果，syscall 26 成功写回后释放记录。隔离 QEMU 验证栈和任务槽复用、失败写回重试、单次收集、满四条后恢复容量、外进程 TID 拒绝。修复 `Process::reset()` 遗留旧记录，复验进程槽复用通过。内核构建、4 项 CTest、27 项进程回归和 500 轮槽位压力通过。 [B55 验收](docs_from_riscv/tinyos/BATCH55_WAITTID.md#固定-p0-结果) · [理解题](docs_from_riscv/tinyos/BATCH55_WAITTID.md#5-理解题)
 

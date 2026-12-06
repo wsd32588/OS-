@@ -11,6 +11,7 @@
 #include "fs/file_syscall.hpp"
 #include "fs/open_file.hpp"
 #include "process/bind.hpp"
+#include "task_factory.hpp"
 #include "user_memory_fixture.hpp"
 
 namespace {
@@ -28,40 +29,46 @@ std::span<const char> about_path() {
 
 void test_files_block_reset_and_preserve_metadata() {
     require(tinyos::fs::file_service_ready(), "earlier binding test configured the permanent provider");
-    Bind bind{};
-    Process process;
-    require(process.bind_to(&bind), "bind the test process to its descriptor table");
-    process.set_parent_id(77);
+    TaskFactory factory;
+    const auto item = factory.create(77, 0);
+    auto& table = factory.table();
+    const auto handle = item.execution->binding;
+    auto& bind = *table.binding(handle);
+    auto& process = *item.process;
     process.record_exit({TASK_EXIT_FAULT, 0, 13});
-    require(bind.files_empty() && process.resources_empty(), "new Process owns no file references");
-    require_equal(bind.open_file({}), -1, "empty path rejects without acquiring a descriptor");
+    item.execution->state = TASK_DEAD;
+    require(bind.files_empty(), "new binding owns no file references");
+    require_equal(tinyos::fs::open_file(bind.files, {}), -1, "empty path rejects without acquiring a descriptor");
     constexpr char missing[] = "/missing";
-    require_equal(bind.open_file({missing, sizeof(missing) - 1}), -1,
+    require_equal(tinyos::fs::open_file(bind.files, {missing, sizeof(missing) - 1}), -1,
                   "unknown path rejects without acquiring a descriptor");
     const auto allocations = host_allocation_calls();
     const auto calls = host_call_counts();
-    const int fd = bind.open_file(about_path());
+    const int fd = tinyos::fs::open_file(bind.files, about_path());
     require_equal(fd, 0, "first Process open uses fd zero");
-    auto* opened = process.binding()->find_open_file(fd);
-    const Process& view = process;
-    require(opened != nullptr && view.binding()->find_open_file(fd) == opened,
-            "const and mutable Process lookup borrow the same object");
-    require(bind.find_open_file(-1) == nullptr && view.binding()->find_open_file(8) == nullptr,
-            "Process lookup preserves descriptor bounds");
+    auto* opened = bind.files.get(fd);
+    const auto& view = table;
+    require(opened != nullptr && view.binding(handle)->files.get(fd) == opened,
+            "const and mutable binding lookup borrow the same object");
+    require(bind.files.get(-1) == nullptr && view.binding(handle)->files.get(8) == nullptr,
+            "binding lookup preserves descriptor bounds");
     require_equal(opened->commit_read(7), 0, "give the open object a nonzero position");
-    require(!process.resources_empty(), "open descriptors count as Process resources");
-    require_equal(process.reset(), -1, "Process reset refuses owned file references");
+    require(!table.retire_binding(*item.execution), "retirement refuses owned file references");
+    require_equal(process.reset(), -1, "Process reset refuses an attached binding");
     require(process.parent_id() == 77 && process.exit_info().reason == TASK_EXIT_FAULT &&
-            process.exit_info().fault_scause == 13 && bind.find_open_file(fd) == opened &&
+            process.exit_info().fault_scause == 13 && bind.files.get(fd) == opened &&
             opened->offset() == 7 && opened->reference_count() == 1,
             "failed reset preserves metadata, position and references");
     bind.close_files();
-    require(bind.files_empty() && process.resources_empty(),
-            "closing files makes an addressless Process empty");
+    require(bind.files_empty() && !process.resources_empty(),
+            "closing files leaves the binding attached until retirement");
     require(process.parent_id() == 77 && process.exit_info().reason == TASK_EXIT_FAULT,
             "closing files does not consume the Process exit record");
-    require_equal(process.reset(), 0, "reset succeeds after references are closed");
-    require(process.binding() == nullptr && process.parent_id() == tinyos::kNoParentId &&
+    require(table.retire_binding(*item.execution) && table.binding(handle) == nullptr,
+            "retirement invalidates the old binding handle");
+    require(process.resources_empty(), "retired Process holds only exit metadata");
+    require_equal(process.reset(), 0, "reset succeeds after binding retirement");
+    require(process.parent_id() == tinyos::kNoParentId &&
             process.exit_info().reason == TASK_EXIT_NONE && process.exit_info().fault_scause == 0,
             "successful reset clears the binding, parent and exit metadata");
     require_equal(host_allocation_calls(), allocations, "Process file operations allocate no physical pages");
@@ -71,25 +78,21 @@ void test_files_block_reset_and_preserve_metadata() {
 void test_clone_adopt_and_failed_inheritance() {
     Bind parent_bind{};
     Bind child_bind{};
-    Process parent;
-    Process child;
-    require(parent.bind_to(&parent_bind) && child.bind_to(&child_bind),
-            "bind parent and child to distinct descriptor tables");
     for (int fd = 0; fd < 3; ++fd) {
-        require_equal(parent_bind.open_file(about_path()), fd, "prepare Process descriptors");
+        require_equal(tinyos::fs::open_file(parent_bind.files, about_path()), fd, "prepare Process descriptors");
     }
-    require_equal(parent_bind.close_file(1), 0, "leave a descriptor hole before cloning");
-    auto* shared = parent_bind.find_open_file(0);
+    require_equal(tinyos::fs::close_file(parent_bind.files, 1), 0, "leave a descriptor hole before cloning");
+    auto* shared = parent_bind.files.get(0);
     require_equal(shared->commit_read(7), 0, "parent starts at the middle of the file");
     FileDescriptorTable pending;
     require_equal(parent_bind.clone_file_descriptors(pending), 0,
                   "prepare retained references before publication");
     require(pending.get(0) == shared && pending.get(1) == nullptr &&
-            pending.get(2) == parent_bind.find_open_file(2) && shared->reference_count() == 2,
+            pending.get(2) == parent_bind.files.get(2) && shared->reference_count() == 2,
             "clone shares original objects and preserves fd holes");
     child_bind.adopt_file_descriptors(pending);
-    require(pending.empty() && child_bind.find_open_file(0) == shared &&
-            child_bind.find_open_file(1) == nullptr && shared->reference_count() == 2,
+    require(pending.empty() && child_bind.files.get(0) == shared &&
+            child_bind.files.get(1) == nullptr && shared->reference_count() == 2,
             "adopt moves pending references without a second retain");
 
     const int unrelated = tinyos::fs::open_file(pending, about_path());
@@ -99,29 +102,27 @@ void test_clone_adopt_and_failed_inheritance() {
                   "cloning into nonempty output is rejected");
     require(pending.get(0) == original_output && original_output->reference_count() == 1 &&
             shared->reference_count() == 2 && shared->offset() == 7 &&
-            parent_bind.find_open_file(0) == shared && child_bind.find_open_file(0) == shared,
+            parent_bind.files.get(0) == shared && child_bind.files.get(0) == shared,
             "failed clone preserves output, source and other sharers");
     tinyos::fs::close_all_files(pending);
     require_equal(parent_bind.clone_file_descriptors(pending), 0, "empty candidate can be retried");
     require_equal(shared->reference_count(), std::size_t{3}, "retry adds exactly one prepared reference");
     tinyos::fs::close_all_files(pending);
     require_equal(shared->reference_count(), std::size_t{2}, "discarding a candidate rolls its reference back");
-    auto* parent_fd_two = parent_bind.find_open_file(2);
-    require_equal(child_bind.close_file(2), 0, "child closes its inherited descriptor");
-    require(child_bind.find_open_file(2) == nullptr &&
-            parent_bind.find_open_file(2) == parent_fd_two && parent_fd_two->reference_count() == 1,
+    auto* parent_fd_two = parent_bind.files.get(2);
+    require_equal(tinyos::fs::close_file(child_bind.files, 2), 0, "child closes its inherited descriptor");
+    require(child_bind.files.get(2) == nullptr &&
+            parent_bind.files.get(2) == parent_fd_two && parent_fd_two->reference_count() == 1,
             "child close preserves the parent's descriptor");
     parent_bind.close_files();
-    require(child_bind.find_open_file(0) == shared && shared->reference_count() == 1,
+    require(child_bind.files.get(0) == shared && shared->reference_count() == 1,
             "closing the parent leaves the child's reference alive");
     std::array<unsigned char, 11> tail{};
     require_equal(shared->read_current(tail), 11L, "child resumes the inherited shared position");
     require_equal(std::memcmp(tail.data(), kAbout + 7, tail.size()), 0, "inherited tail bytes are exact");
     require_equal(shared->commit_read(tail.size()), 0, "child commits the shared read count");
     child_bind.close_files();
-    require(parent.resources_empty() && child.resources_empty(), "all adopted references are closed");
-    require_equal(parent.reset(), 0, "parent can reset after close");
-    require_equal(child.reset(), 0, "child can reset after close");
+    require(parent_bind.files_empty() && child_bind.files_empty(), "all adopted references are closed");
 }
 
 class ProcessMemoryFixture {
@@ -187,28 +188,31 @@ private:
 
 void test_releasing_address_space_preserves_files() {
     ProcessMemoryFixture fixture;
-    Bind bind{};
-    Process process;
-    require(process.bind_to(&bind), "bind the test process to its descriptor table");
+    TaskFactory factory;
+    const auto item = factory.create(88, 0);
+    auto& table = factory.table();
+    auto& bind = *table.binding(item.execution->binding);
+    auto& process = *item.process;
     fixture.adopt_into(process, false);
-    process.set_parent_id(88);
     process.record_exit({TASK_EXIT_REQUESTED, 23, 0});
-    const int fd = bind.open_file(about_path());
+    item.execution->state = TASK_DEAD;
+    const int fd = tinyos::fs::open_file(bind.files, about_path());
     require(fd >= 0, "open before address-space release");
-    auto* opened = bind.find_open_file(fd);
+    auto* opened = bind.files.get(fd);
     require_equal(opened->commit_read(7), 0, "retain a nonzero position across release");
     const auto available = pmm_available_pages();
     const auto frees = host_call_counts().free;
     require_equal(process.release_address_space(), SV39_OK, "release the real private root");
-    require(process.root() == nullptr && bind.find_open_file(fd) == opened &&
+    require(process.root() == nullptr && bind.root() == nullptr && bind.files.get(fd) == opened &&
             opened->reference_count() == 1 && opened->offset() == 7,
             "address-space release preserves file references and positions");
     require_equal(pmm_available_pages(), available + 1, "the owned private root was actually freed");
     require_equal(host_call_counts().free, frees + 1, "exactly the private root was returned");
-    require(!process.resources_empty() && process.reset() == -1 && process.parent_id() == 88 &&
+    require(!table.retire_binding(*item.execution) && process.reset() == -1 && process.parent_id() == 88 &&
             process.exit_info().status == 23, "files still block reset after the address space is gone");
     bind.close_files();
-    require_equal(process.reset(), 0, "reset succeeds after explicit file closure");
+    require(table.retire_binding(*item.execution), "retire the binding after explicit file closure");
+    require_equal(process.reset(), 0, "reset succeeds after binding retirement");
     fixture.release_template();
 }
 
@@ -216,40 +220,40 @@ void test_typed_read_commits_after_real_copy() {
     ProcessMemoryFixture fixture;
     Bind bind{};
     Process process;
-    require(process.bind_to(&bind), "bind the test process to its descriptor table");
     fixture.adopt_into(process, true);
     const long fd = tinyos::fs::syscall_open_file(
-        process, ProcessMemoryFixture::kPathAddress, sizeof(kAboutPath) - 1);
+        bind.files, process.root(), ProcessMemoryFixture::kPathAddress, sizeof(kAboutPath) - 1);
     require_equal(fd, 0L, "typed OPEN copies the real user path and opens the file");
-    const long alias_fd = tinyos::fs::syscall_dup2(process, fd, 1);
+    const long alias_fd = tinyos::fs::syscall_dup2(bind.files, fd, 1);
     require_equal(alias_fd, 1L, "duplicate the open file into a second descriptor");
     const auto allocations = host_allocation_calls();
     const auto calls = host_call_counts();
+    const auto* root = process.root();
     constexpr long kInvalidFdWithZeroLowBits = 0x1'0000'0000L;
     require_equal(tinyos::fs::syscall_read(
-                      process, kInvalidFdWithZeroLowBits, ProcessMemoryFixture::kOutputAddress, 1),
+                      bind.files, root, kInvalidFdWithZeroLowBits, ProcessMemoryFixture::kOutputAddress, 1),
                   -1L, "a wide invalid descriptor must not alias fd zero");
     require_equal(fixture.output()[0], 0xcc, "the rejected descriptor must not write user memory");
-    require_equal(tinyos::fs::syscall_read(process, fd, ProcessMemoryFixture::kOutputAddress, 7), 7L,
+    require_equal(tinyos::fs::syscall_read(bind.files, root, fd, ProcessMemoryFixture::kOutputAddress, 7), 7L,
                   "typed READ copies the prefix and commits seven bytes");
-    auto* opened = bind.find_open_file(fd);
+    auto* opened = bind.files.get(fd);
     require_equal(opened->offset(), std::size_t{7}, "successful copy advances the open position");
-    require_equal(tinyos::fs::syscall_read(process, alias_fd, 0, 11), -1L,
+    require_equal(tinyos::fs::syscall_read(bind.files, root, alias_fd, 0, 11), -1L,
                   "unmapped output rejects the real user copy");
     require(opened->offset() == 7 && opened->reference_count() == 2,
             "failed copy preserves shared position and reference count");
     require_equal(tinyos::fs::syscall_read(
-                      process, alias_fd, ProcessMemoryFixture::kOutputAddress + 7, 11),
+                      bind.files, root, alias_fd, ProcessMemoryFixture::kOutputAddress + 7, 11),
                   11L, "a valid retry via the alias reads the same uncommitted tail");
     require_equal(std::memcmp(fixture.output(), kAbout, sizeof(kAbout) - 1), 0,
                   "real mapped reads reconstruct the original contents");
     require_equal(fixture.output()[sizeof(kAbout) - 1], 0xcc, "typed read preserves the output tail guard");
-    require_equal(tinyos::fs::syscall_read(process, fd, 0, 1), 0L, "EOF does not touch the output");
-    require_equal(tinyos::fs::syscall_read(process, fd, 0, 0), 0L, "zero length keeps the current position");
+    require_equal(tinyos::fs::syscall_read(bind.files, root, fd, 0, 1), 0L, "EOF does not touch the output");
+    require_equal(tinyos::fs::syscall_read(bind.files, root, fd, 0, 0), 0L, "zero length keeps the current position");
     require_equal(host_allocation_calls(), allocations, "typed file operations do not allocate physical pages");
     require_equal(host_call_counts(), calls, "typed reads do not unmap, flush or free pages");
-    require_equal(tinyos::fs::syscall_close(process, fd), 0L, "typed close releases its descriptor");
-    require_equal(tinyos::fs::syscall_close(process, alias_fd), 0L, "close the remaining alias");
+    require_equal(tinyos::fs::syscall_close(bind.files, fd), 0L, "typed close releases its descriptor");
+    require_equal(tinyos::fs::syscall_close(bind.files, alias_fd), 0L, "close the remaining alias");
     require_equal(process.release_address_space(), SV39_OK, "release all genuinely owned mapped pages");
     require_equal(process.reset(), 0, "closed and released Process can reset");
     fixture.release_template();
